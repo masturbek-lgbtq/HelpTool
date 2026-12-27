@@ -10,6 +10,7 @@ bot.pid
 backups/
 .app-version.json
 GEMINI.md
+public/models/
 
 # Тяжёлые служебные бинарники (кладутся в раздел Releases)
 bin/node.exe
