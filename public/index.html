@@ -6,126 +6,125 @@
   <title>Личный помощник</title>
   <link rel="icon" href="/joker-noir-v2.ico" />
   <link rel="stylesheet" href="/css/v4.css" />
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "/vendor/three.module.min.js",
-        "three/addons/": "/vendor/"
-      }
-    }
-  </script>
 </head>
 <body>
   <div class="ambient-bg" id="ambientBg"></div>
   <div class="wallpaper-layer" id="wallpaperLayer"></div>
 
-  <div class="app-shell">
-    <!-- Top Bar (Video Reference Minimalism) -->
-    <header class="topbar">
-      <div class="topbar-left">
-        <button class="menu-trigger" id="menuTriggerBtn" title="Меню разделов">
-          <span>☰</span>
-          <span>Меню</span>
-        </button>
+  <div class="app-viewport" id="appViewport">
+    <div class="app-container">
+      <!-- Floating Top Bar (1:1 Video Reference) -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="brand-mark" id="brandHomeBtn" title="На главную">
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.35">
+              <circle cx="14" cy="14" r="11" />
+              <ellipse cx="14" cy="14" rx="5.2" ry="11" />
+              <ellipse cx="14" cy="14" rx="11" ry="4.8" transform="rotate(-24 14 14)" />
+              <ellipse cx="14" cy="14" rx="11" ry="4.8" transform="rotate(24 14 14)" />
+            </svg>
+          </button>
 
-        <nav class="nav-pills" id="topNavPills" aria-label="Разделы">
-          <button class="nav-pill active" data-view="today">Сегодня</button>
-          <button class="nav-pill" data-view="activity">Активность ПК</button>
-          <button class="nav-pill" data-view="projects">Проекты</button>
-          <button class="nav-pill" data-view="stats">Статистика</button>
-          <button class="nav-pill" data-view="calendar">Календарь</button>
-          <button class="nav-pill" data-view="media">Смотрю</button>
-          <button class="nav-pill" data-view="diary">Дневник</button>
-          <button class="nav-pill" data-view="chat">Чат</button>
-        </nav>
-      </div>
-
-      <div class="topbar-center">
-        <div class="media-pill" id="mediaPill" title="Текущий трек из Windows / Spotify">
-          <div class="media-cover" id="mediaCover">♫</div>
-          <div class="media-info">
-            <div class="media-title" id="mediaTitle">Музыка на паузе</div>
-            <div class="media-artist" id="mediaArtist">Подстраивает цвет фона</div>
-          </div>
-          <div class="media-controls">
-            <button class="media-btn" data-media-cmd="prev" title="Предыдущий трек">⏮</button>
-            <button class="media-btn" data-media-cmd="playpause" id="mediaPlayBtn" title="Пауза / Воспроизвести">⏯</button>
-            <button class="media-btn" data-media-cmd="next" title="Следующий трек">⏭</button>
-          </div>
+          <button class="menu-btn" id="menuBtn" aria-expanded="false">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            <span>Меню</span>
+          </button>
         </div>
-      </div>
 
-      <div class="topbar-right">
-        <button class="icon-pill" id="quickSearchBtn" title="Быстрый поиск (Ctrl+K)">
-          <span>🔍</span>
-          <span class="kbd-hint">Ctrl+K</span>
-        </button>
-        <button class="icon-pill active" id="toggleCompanionBtn" title="Показать или скрыть компаньона">
-          <span class="dot" id="companionDot" style="background:#ef4444"></span>
-          <span id="companionBtnLabel">Тэто</span>
-        </button>
-        <button class="icon-pill" id="openSettingsBtn" title="Настройки">⚙</button>
-        <button class="btn-primary" id="quickAddBtn">+ Добавить</button>
-      </div>
-    </header>
-
-    <!-- Dropdown Menu Popover -->
-    <div class="menu-popover" id="menuPopover">
-      <button class="menu-item active" data-view="today"><span>☀ Сегодня и график света</span><span class="kbd-hint">1</span></button>
-      <button class="menu-item" data-view="activity"><span>🖥 Активность ПК</span><span class="kbd-hint">2</span></button>
-      <button class="menu-item" data-view="projects"><span>🚀 Мои 5 проектов</span><span class="kbd-hint">3</span></button>
-      <button class="menu-item" data-view="stats"><span>✦ Статистика и радар</span><span class="kbd-hint">4</span></button>
-      <button class="menu-item" data-view="calendar"><span>📅 Календарь</span><span class="kbd-hint">5</span></button>
-      <button class="menu-item" data-view="media"><span>🎬 Смотрю и тирлист</span><span class="kbd-hint">6</span></button>
-      <button class="menu-item" data-view="diary"><span>🌙 Сон и самочувствие</span><span class="kbd-hint">7</span></button>
-      <button class="menu-item" data-view="chat"><span>💬 Чат с компаньоном</span><span class="kbd-hint">8</span></button>
-    </div>
-
-    <!-- Main Split Workspace -->
-    <div class="workspace">
-      <main class="main-scroll" id="mainScroll">
-        <div class="view-container" id="viewRoot">
-          <div class="card" style="padding:28px; text-align:center; color:var(--text-2);">Загружаю рабочий день…</div>
-        </div>
-      </main>
-
-      <!-- Toggleable 3D Companion Stage -->
-      <aside class="companion-stage" id="companionStage" aria-label="Компаньон">
-        <div class="stage-aura"></div>
-
-        <div class="speech-bubble-wrap">
-          <div class="speech-bubble" id="speechBubble" title="Нажми, чтобы открыть чат">
-            <div class="speech-author">
-              <span id="speechAuthorName">Касане Тэто</span>
-              <span class="speech-badge" id="speechWorkBadge">Свет</span>
+        <div class="topbar-center">
+          <div class="media-pill" id="mediaPill" title="Текущий трек Windows — нажми или наведи для управления">
+            <div class="media-cover" id="mediaCover">
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
             </div>
-            <div id="speechText">Загружаю твою статистику и светлые окна…</div>
+            <div class="media-meta">
+              <div class="media-title" id="mediaTitle">Музыка на паузе</div>
+              <div class="media-artist" id="mediaArtist">Спокойный фон</div>
+            </div>
+            <div class="media-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+            <div class="media-controls">
+              <button class="media-ctrl-btn" data-media-cmd="prev" title="Предыдущий">
+                <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+              </button>
+              <button class="media-ctrl-btn" data-media-cmd="playpause" id="mediaPlayBtn" title="Пауза / Старт">
+                <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              </button>
+              <button class="media-ctrl-btn" data-media-cmd="next" title="Следующий">
+                <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+              </button>
+            </div>
           </div>
         </div>
 
-        <div class="stage-viewport">
-          <div class="companion-figure-wrap" id="companionFigureWrap">
-            <img class="companion-figure" id="companionFigure" src="/companions/teto.png" alt="Касане Тэто" />
-          </div>
-          <canvas class="vrm-canvas" id="vrmCanvas"></canvas>
-          <div class="stage-vrm-status" id="vrmStatus"></div>
-        </div>
+        <div class="topbar-right">
+          <button class="search-trigger" id="quickSearchBtn" title="Быстрый поиск (Ctrl+K)">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
+            <span>Ctrl K</span>
+          </button>
 
-        <div class="stage-controls">
-          <div class="companion-switcher" id="companionSwitcher">
-            <button class="char-chip active" data-char="teto">Тэто</button>
-            <button class="char-chip" data-char="ayaka">Аяка</button>
-            <button class="char-chip" data-char="hutao">Ху Тао</button>
-            <button class="char-chip" id="uploadVrmTrigger" title="Загрузить свою 3D-модель .vrm или .glb">3D .VRM</button>
-            <input type="file" id="vrmFileInput" accept=".vrm,.glb" hidden />
-          </div>
-          <button class="btn-ghost" id="hideCompanionBtn" title="Скрыть панель компаньона">×</button>
+          <button class="icon-square" id="openSettingsBtn" title="Настройки и темы">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          </button>
+
+          <button class="btn-white" id="quickAddBtn">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>Добавить</span>
+          </button>
         </div>
-      </aside>
+      </header>
+
+      <!-- Main View Content -->
+      <main class="view-root" id="viewRoot"></main>
     </div>
   </div>
 
-  <!-- Universal Modal Backdrop -->
+  <!-- Floating Menu Popover -->
+  <nav class="menu-popover" id="menuPopover" aria-label="Навигация">
+    <button class="menu-item active" data-view="today">
+      <span class="menu-item-left">
+        <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <span>Сегодня</span>
+      </span>
+    </button>
+    <button class="menu-item" data-view="stats">
+      <span class="menu-item-left">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M12 2l8.5 5v10L12 22l-8.5-5V7z"/></svg>
+        <span>Статистика</span>
+      </span>
+    </button>
+    <button class="menu-item" data-view="projects">
+      <span class="menu-item-left">
+        <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span>Проекты</span>
+      </span>
+    </button>
+    <button class="menu-item" data-view="calendar">
+      <span class="menu-item-left">
+        <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <span>Календарь</span>
+      </span>
+    </button>
+    <button class="menu-item" data-view="media">
+      <span class="menu-item-left">
+        <svg class="ic" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16M17 4v16M2 9h5M2 15h5M17 9h5M17 15h5"/></svg>
+        <span>Фильмография</span>
+      </span>
+    </button>
+    <button class="menu-item" data-view="diary">
+      <span class="menu-item-left">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <span>Дневник</span>
+      </span>
+    </button>
+    <div class="menu-divider"></div>
+    <button class="menu-item" id="menuSettingsItem">
+      <span class="menu-item-left">
+        <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+        <span>Настройки и темы</span>
+      </span>
+    </button>
+  </nav>
+
+  <!-- Universal Modal & Full Tierlist Overlay -->
   <div class="modal-backdrop" id="modalBackdrop">
     <div class="modal-card" id="modalCard"></div>
   </div>
@@ -134,7 +133,6 @@
   <div class="toast" id="toast"></div>
 
   <script src="/js/v4-skins.js"></script>
-  <script type="module" src="/js/v4-companion-3d.js"></script>
   <script src="/js/v4-app.js"></script>
 </body>
 </html>

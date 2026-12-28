@@ -556,6 +556,7 @@ const MIME_MAP = {
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
   '.vrm': 'application/octet-stream',
   '.glb': 'model/gltf-binary',
 };
@@ -679,11 +680,11 @@ function startServer() {
         return;
       }
 
-      if (req.method === 'GET' && (pathname.startsWith('/css/') || pathname.startsWith('/js/') || pathname.startsWith('/vendor/') || pathname.startsWith('/companions/') || pathname.startsWith('/gallery/') || pathname.startsWith('/models/'))) {
+      if (req.method === 'GET' && (pathname.startsWith('/css/') || pathname.startsWith('/js/') || pathname.startsWith('/fonts/') || pathname.startsWith('/vendor/') || pathname.startsWith('/companions/') || pathname.startsWith('/gallery/') || pathname.startsWith('/models/'))) {
         const rel = pathname.replace(/^\/+/, '');
         const resolved = path.resolve(PUBLIC_DIR, rel);
         if (resolved.startsWith(path.resolve(PUBLIC_DIR) + path.sep)) {
-          const cache = pathname.startsWith('/vendor/') || pathname.startsWith('/companions/') || pathname.startsWith('/gallery/')
+          const cache = pathname.startsWith('/vendor/') || pathname.startsWith('/fonts/') || pathname.startsWith('/companions/') || pathname.startsWith('/gallery/')
             ? 'public, max-age=86400'
             : 'no-cache';
           if (serveStaticFile(res, resolved, cache)) return;
