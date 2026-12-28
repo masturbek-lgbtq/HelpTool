@@ -6,75 +6,128 @@
   <title>Личный помощник</title>
   <link rel="icon" href="/joker-noir-v2.ico" />
   <link rel="stylesheet" href="/css/v4.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three.module.min.js",
+        "three/addons/": "/vendor/"
+      }
+    }
+  </script>
 </head>
 <body>
   <div class="ambient-bg" id="ambientBg"></div>
   <div class="wallpaper-layer" id="wallpaperLayer"></div>
 
-  <div class="app-viewport" id="appViewport">
-    <div class="app-container">
-      <!-- Floating Top Bar (1:1 Video Reference) -->
-      <header class="topbar">
-        <div class="topbar-left">
-          <button class="brand-mark" id="brandHomeBtn" title="На главную">
-            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.35">
-              <circle cx="14" cy="14" r="11" />
-              <ellipse cx="14" cy="14" rx="5.2" ry="11" />
-              <ellipse cx="14" cy="14" rx="11" ry="4.8" transform="rotate(-24 14 14)" />
-              <ellipse cx="14" cy="14" rx="11" ry="4.8" transform="rotate(24 14 14)" />
-            </svg>
-          </button>
+  <div class="app-shell">
+    <!-- Left Zone: Calm Video-Faithful Workspace -->
+    <div class="app-viewport" id="appViewport">
+      <div class="app-container">
+        <!-- Floating Top Bar (1:1 Video Reference) -->
+        <header class="topbar">
+          <div class="topbar-left">
+            <button class="brand-mark" id="brandHomeBtn" title="На главную">
+              <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.35">
+                <circle cx="14" cy="14" r="11" />
+                <ellipse cx="14" cy="14" rx="5.2" ry="11" />
+                <ellipse cx="14" cy="14" rx="11" ry="4.8" transform="rotate(-24 14 14)" />
+                <ellipse cx="14" cy="14" rx="11" ry="4.8" transform="rotate(24 14 14)" />
+              </svg>
+            </button>
 
-          <button class="menu-btn" id="menuBtn" aria-expanded="false">
-            <svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-            <span>Меню</span>
-          </button>
-        </div>
+            <button class="menu-btn" id="menuBtn" aria-expanded="false">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+              <span>Меню</span>
+            </button>
+          </div>
 
-        <div class="topbar-center">
-          <div class="media-pill" id="mediaPill" title="Текущий трек Windows — нажми или наведи для управления">
-            <div class="media-cover" id="mediaCover">
-              <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-            </div>
-            <div class="media-meta">
-              <div class="media-title" id="mediaTitle">Музыка на паузе</div>
-              <div class="media-artist" id="mediaArtist">Спокойный фон</div>
-            </div>
-            <div class="media-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-            <div class="media-controls">
-              <button class="media-ctrl-btn" data-media-cmd="prev" title="Предыдущий">
-                <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
-              </button>
-              <button class="media-ctrl-btn" data-media-cmd="playpause" id="mediaPlayBtn" title="Пауза / Старт">
-                <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-              </button>
-              <button class="media-ctrl-btn" data-media-cmd="next" title="Следующий">
-                <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
-              </button>
+          <div class="topbar-center">
+            <div class="media-pill" id="mediaPill" title="Spotify / Windows — наведи для управления воспроизведением">
+              <div class="media-cover" id="mediaCover">
+                <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              </div>
+              <div class="media-meta">
+                <div class="media-title" id="mediaTitle">Музыка на паузе</div>
+                <div class="media-artist" id="mediaArtist">Подключено к Spotify</div>
+              </div>
+              <div class="media-eq" id="mediaEq" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+              <div class="media-controls">
+                <button class="media-ctrl-btn" data-media-cmd="prev" title="Предыдущий">
+                  <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+                </button>
+                <button class="media-ctrl-btn" data-media-cmd="playpause" id="mediaPlayBtn" title="Пауза / Старт">
+                  <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                </button>
+                <button class="media-ctrl-btn" data-media-cmd="next" title="Следующий">
+                  <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div class="topbar-right">
-          <button class="search-trigger" id="quickSearchBtn" title="Быстрый поиск (Ctrl+K)">
-            <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
-            <span>Ctrl K</span>
-          </button>
+          <div class="topbar-right">
+            <button class="search-trigger" id="quickSearchBtn" title="Быстрый поиск (Ctrl+K)">
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
+              <span>Ctrl K</span>
+            </button>
 
-          <button class="icon-square" id="openSettingsBtn" title="Настройки и темы">
-            <svg class="ic" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-          </button>
+            <button class="icon-square" id="toggleVrmTopBtn" title="Показать / скрыть сцену 3D-компаньона">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
+            </button>
 
-          <button class="btn-white" id="quickAddBtn">
-            <svg class="ic ic-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            <span>Добавить</span>
-          </button>
-        </div>
-      </header>
+            <button class="icon-square" id="openSettingsBtn" title="Настройки, темы и Spotify">
+              <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+            </button>
 
-      <!-- Main View Content -->
-      <main class="view-root" id="viewRoot"></main>
+            <button class="btn-white" id="quickAddBtn">
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>Добавить</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- Main View Content -->
+        <main class="view-root" id="viewRoot"></main>
+      </div>
     </div>
+
+    <!-- Right Zone: Dedicated Full-Height 3D Studio Alcove -->
+    <aside class="companion-alcove" id="vrmFloatStage" aria-label="Сцена 3D-компаньона">
+      <div class="alcove-glow"></div>
+      <div class="alcove-floor"></div>
+
+      <div class="alcove-head">
+        <div class="alcove-tabs" id="alcoveCharTabs">
+          <button class="alcove-tab active" data-char="shenhe">Шэнь Хэ</button>
+          <button class="alcove-tab" data-char="ayaka">Аяка</button>
+          <button class="alcove-tab" data-char="hutao">Ху Тао</button>
+        </div>
+        <button class="alcove-close" id="vrmHideBtn" title="Скрыть сцену">
+          <svg class="ic ic-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="alcove-speech" id="vrmFloatCaption"></div>
+
+      <div class="alcove-stage">
+        <canvas class="alcove-canvas" id="vrmFloatCanvas" title="Потяни мышкой, чтобы покрутить, или перетащи сюда файл .vrm"></canvas>
+        <div class="alcove-status" id="vrmFloatStatus"></div>
+      </div>
+
+      <div class="alcove-foot">
+        <span class="alcove-hint" id="alcoveModelHint">Базовая 3D · перетащи .vrm</span>
+        <div class="alcove-foot-btns">
+          <button class="vrm-mini-btn" id="vrmUploadBtn" title="Привязать свой .vrm / .glb к выбранному персонажу">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>.VRM</span>
+          </button>
+          <button class="vrm-mini-btn" id="vrmResetBtn" title="Сбросить поворот">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          </button>
+        </div>
+        <input type="file" id="vrmFileInput" accept=".vrm,.glb" hidden />
+      </div>
+    </aside>
   </div>
 
   <!-- Floating Menu Popover -->
@@ -116,7 +169,7 @@
       </span>
     </button>
     <div class="menu-divider"></div>
-    <button class="menu-item" id="menuSettingsItem">
+    <button class="menu-item" data-view="settings">
       <span class="menu-item-left">
         <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
         <span>Настройки и темы</span>
@@ -133,6 +186,7 @@
   <div class="toast" id="toast"></div>
 
   <script src="/js/v4-skins.js"></script>
+  <script type="module" src="/js/v4-vrm-stage.js"></script>
   <script src="/js/v4-app.js"></script>
 </body>
 </html>

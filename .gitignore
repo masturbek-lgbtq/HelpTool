@@ -11,6 +11,7 @@ backups/
 .app-version.json
 GEMINI.md
 public/models/
+public/custom-walls/
 
 # Тяжёлые служебные бинарники (кладутся в раздел Releases)
 bin/node.exe

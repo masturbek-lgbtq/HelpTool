@@ -236,11 +236,23 @@ const DEFAULT_SETTINGS = {
   blackout_group: '1.1',
   blackout_address: 'Київ',
   companion_enabled: '1',
-  companion_id: 'teto',           // teto | ayaka | hutao | custom_vrm
+  companion_id: 'shenhe',         // shenhe | ayaka | hutao | custom_vrm
   companion_tone: 'playful',      // playful | calm
   companion_vrm_file: '',
-  theme_mode: 'adaptive',         // adaptive (цвет от трека) | wallpaper (25 прошлых тем)
-  wallpaper_skin_id: 'joker-noir',
+  theme_mode: 'adaptive',         // adaptive (цвет от трека) | wallpaper (25 прошлых тем) | custom_wallpaper
+  wallpaper_skin_id: 'rize-purple-mist',
+  wallpaper_opacity: '0.32',
+  custom_accent_hex: '#4c5633',
+  custom_wallpaper_url: '',
+  media_adaptive_tint: '1',
+  media_source: 'spotify',
+  color_source: 'character',
+  active_character: 'shenhe',
+  vrm_url_shenhe: '',
+  vrm_url_ayaka: '',
+  vrm_url_hutao: '',
+  vrm_enabled: '1',
+  vrm_model_url: '/vrm/AvatarSample_A.vrm',
   sound_enabled: '1',
   eco_fps_30: '1',
   telegram_enabled: '0',          // Отключено по умолчанию ради лёгкости ноута

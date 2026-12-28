@@ -7,7 +7,9 @@
   'use strict';
 
   const state = {
-    view: 'today', // 'today' | 'stats' | 'projects' | 'calendar' | 'media' | 'diary'
+    view: 'today', // 'today' | 'stats' | 'projects' | 'calendar' | 'media' | 'diary' | 'settings'
+    settingsTab: 'themes', // 'themes' | 'vrm' | 'music' | 'schedule'
+    themeCatFilter: 'all', // 'all' | 'anime' | 'games' | 'dark' | 'light'
     statsTab: 'spheres', // 'spheres' | 'activity'
     planScope: 'personal', // 'personal' | 'work'
     calScope: 'all', // 'all' | 'personal' | 'work'
@@ -131,6 +133,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
   }
+  window.v4Toast = showToast;
 
   async function apiGet(url) {
     const r = await fetch(url, { cache: 'no-store' });
@@ -162,7 +165,7 @@
     document.getElementById('modalCard').innerHTML = '';
   }
 
-  // ================= AMBIENT THEME & TOP MEDIA PILL =================
+  // ================= AMBIENT THEME, LIVE SPOTIFY & 3D VRM SYNC =================
 
   function applyThemeAndMedia(d) {
     const s = d.settings || {};
@@ -172,33 +175,92 @@
     const artistEl = document.getElementById('mediaArtist');
     const coverEl = document.getElementById('mediaCover');
     const playBtn = document.getElementById('mediaPlayBtn');
+    const eqEl = document.getElementById('mediaEq');
 
     if (m.title) {
       titleEl.textContent = m.title;
-      artistEl.textContent = m.artist || m.app || 'Воспроизведение';
+      const appSub = m.app ? ` · ${m.app}` : '';
+      artistEl.textContent = (m.artist || 'Сейчас играет') + appSub;
       playBtn.innerHTML = m.status === 'Playing' ? IC.pause : IC.play;
       coverEl.innerHTML = m.cover_data ? `<img src="${esc(m.cover_data)}" alt="" />` : IC.music;
+      eqEl?.classList.toggle('playing', m.status === 'Playing');
     } else {
       titleEl.textContent = d.music?.topTrack ? d.music.topTrack.title : 'Музыка на паузе';
-      artistEl.textContent = d.music?.topTrack ? (d.music.topTrack.artist || 'Трек месяца') : 'Спокойный фон';
+      artistEl.textContent = d.music?.topTrack ? (d.music.topTrack.artist || 'Трек месяца') : 'Подключено к Spotify';
       playBtn.innerHTML = IC.play;
       coverEl.innerHTML = d.music?.topTrack?.cover_data ? `<img src="${esc(d.music.topTrack.cover_data)}" alt="" />` : IC.music;
+      eqEl?.classList.remove('playing');
     }
 
+    const chars = d.companion?.characters || [];
+    const activeCharId = s.active_character || d.companion?.activeCharacter?.id || 'shenhe';
+    const charObj = chars.find((c) => c.id === activeCharId) || d.companion?.activeCharacter || {
+      id: 'shenhe', name: 'Шэнь Хэ', shortName: 'Шэнь Хэ',
+      ambientHex: '#254a52', rimHex: '#7ee2d1', resolvedVrmUrl: s.vrm_model_url || '/vrm/AvatarSample_A.vrm', hasCustomVrm: false,
+    };
+
     const wallEl = document.getElementById('wallpaperLayer');
-    if (s.theme_mode === 'wallpaper' && Array.isArray(window.V4_WALLPAPER_SKINS)) {
+    const op = Math.max(0.12, Math.min(0.72, parseFloat(s.wallpaper_opacity || '0.32') || 0.32));
+    document.documentElement.style.setProperty('--wallpaper-opacity', String(op));
+
+    const colorSource = s.color_source || 'character'; // 'character' | 'spotify' | 'custom'
+    const adaptToMusic = s.media_adaptive_tint !== '0';
+    let resolvedAccent = charObj.ambientHex || '#254a52';
+
+    if (colorSource === 'spotify') {
+      resolvedAccent = (m.title && m.accent_hex) ? m.accent_hex : (charObj.ambientHex || '#4c5633');
+    } else if (colorSource === 'custom') {
+      resolvedAccent = s.custom_accent_hex || '#4c5633';
+    } else {
+      resolvedAccent = charObj.ambientHex || '#254a52';
+    }
+
+    if (s.theme_mode === 'custom_wallpaper' && s.custom_wallpaper_url) {
+      document.body.classList.add('wallpaper-mode');
+      wallEl.style.backgroundImage = `url('${s.custom_wallpaper_url}')`;
+      if (colorSource === 'spotify' && adaptToMusic && m.title && m.accent_hex) resolvedAccent = m.accent_hex;
+    } else if (s.theme_mode === 'wallpaper' && Array.isArray(window.V4_WALLPAPER_SKINS)) {
       const skin = window.V4_WALLPAPER_SKINS.find((x) => x.id === s.wallpaper_skin_id) || window.V4_WALLPAPER_SKINS[0];
       if (skin) {
         document.body.classList.add('wallpaper-mode');
         wallEl.style.backgroundImage = `url('${skin.img}')`;
-        document.documentElement.style.setProperty('--accent-tint', skin.colors?.pink || '#4c5633');
-        return;
+        if (colorSource === 'spotify' && adaptToMusic && m.title && m.accent_hex) {
+          resolvedAccent = m.accent_hex;
+        } else if (colorSource === 'custom') {
+          resolvedAccent = s.custom_accent_hex || skin.colors?.pink || '#4c5633';
+        }
       }
+    } else {
+      document.body.classList.remove('wallpaper-mode');
+      wallEl.style.backgroundImage = '';
     }
-    document.body.classList.remove('wallpaper-mode');
-    wallEl.style.backgroundImage = '';
-    const tint = (m.title && m.accent_hex) ? m.accent_hex : '#4c5633';
-    document.documentElement.style.setProperty('--accent-tint', tint);
+    document.documentElement.style.setProperty('--accent-tint', resolvedAccent);
+
+    // Sync dedicated 3D Studio Alcove & character tabs
+    const vrmEnabled = s.vrm_enabled !== '0';
+    document.body.classList.toggle('vrm-active', vrmEnabled);
+    const topVrmBtn = document.getElementById('toggleVrmTopBtn');
+    topVrmBtn?.classList.toggle('active', vrmEnabled);
+
+    document.querySelectorAll('#alcoveCharTabs [data-char]').forEach((el) => {
+      el.classList.toggle('active', el.dataset.char === charObj.id);
+    });
+    const hintEl = document.getElementById('alcoveModelHint');
+    if (hintEl) {
+      hintEl.textContent = charObj.hasCustomVrm ? `${charObj.shortName} · своя 3D-модель` : `${charObj.shortName} · базовая 3D (перетащи .vrm)`;
+    }
+
+    if (window.v4VrmStage) {
+      window.v4VrmStage.setCaption(d.companion?.bubble || '');
+      window.v4VrmStage.configure({
+        enabled: vrmEnabled,
+        url: charObj.resolvedVrmUrl || s.vrm_model_url || '/vrm/AvatarSample_A.vrm',
+        characterId: charObj.id,
+        eco30: s.eco_fps_30 !== '0',
+        accentHex: resolvedAccent,
+        rimHex: colorSource === 'character' ? charObj.rimHex : resolvedAccent,
+      });
+    }
   }
 
   // ================= DATA LOADING & NAVIGATION =================
@@ -258,8 +320,10 @@
     else if (state.view === 'calendar') root.innerHTML = renderCalendar(d);
     else if (state.view === 'media') root.innerHTML = renderMedia(d);
     else if (state.view === 'diary') root.innerHTML = renderDiary(d);
+    else if (state.view === 'settings') root.innerHTML = renderSettings(d);
     bindViewEvents();
   }
+  window.v4RefreshDashboard = () => loadDashboard(false);
 
   // ================= SCREEN 1: СЕГОДНЯ (EXACT VIDEO FRAME 00:08) =================
 
@@ -1575,63 +1639,262 @@
     });
   }
 
-  function openSettingsModal() {
-    const s = state.dashboard?.settings || {};
-    const skins = window.V4_WALLPAPER_SKINS || [];
-    let pickedSkin = s.wallpaper_skin_id || skins[0]?.id || '';
+  // ================= SCREEN 7: ПОЛНОЦЕННЫЕ НАСТРОЙКИ, 25 АНИМЕ-ТЕМ, SPOTIFY И 3D =================
 
-    openModal(`
-      <div class="modal-head"><h3>Настройки</h3><button class="circle-btn" data-close-modal>${IC.x}</button></div>
-      <form id="stForm" style="display:flex; flex-direction:column; gap:13px;">
-        <div class="form-grid">
-          <div class="form-row"><label class="form-label">Начало суток совы (час)</label><input class="input-field tabular" type="number" id="stOwl" min="0" max="12" value="${esc(s.owl_day_start_hour || '6')}" /></div>
-          <div class="form-row"><label class="form-label">Группа отключений (Киев)</label><input class="input-field tabular" id="stGrp" value="${esc(s.blackout_group || '1.1')}" /></div>
-        </div>
-        <div class="form-row"><label class="form-label">Адрес (локально)</label><input class="input-field" id="stAddr" value="${esc(s.blackout_address || 'Київ')}" /></div>
-        <div class="form-row">
-          <label class="form-label">Оформление фона</label>
-          <select class="input-field" id="stMode">
-            <option value="adaptive" ${s.theme_mode !== 'wallpaper' ? 'selected' : ''}>Адаптивное (под обложку трека)</option>
-            <option value="wallpaper" ${s.theme_mode === 'wallpaper' ? 'selected' : ''}>Классические обои (25 тем)</option>
-          </select>
-        </div>
-        <div id="stSkinsBox" style="display:${s.theme_mode === 'wallpaper' ? 'block' : 'none'};">
-          <div class="skins-grid">
-            ${skins.map((sk) => `
-              <button type="button" class="skin-tile ${pickedSkin === sk.id ? 'active' : ''}" data-pskin="${esc(sk.id)}">
-                <img src="${esc(sk.img)}" alt="" loading="lazy" />
-                <span>${esc(sk.name)}</span>
+  function renderSettings(d) {
+    const s = d.settings || {};
+    const skins = window.V4_WALLPAPER_SKINS || [];
+    const m = d.liveMedia || {};
+    const builtinVrms = d.companion?.builtinVrmModels || [];
+    const customVrms = d.companion?.customModels || [];
+    const curVrmUrl = s.vrm_model_url || '/vrm/AvatarSample_A.vrm';
+
+    const baseSwatches = [
+      { hex: '#4c5633', name: 'Оливковый' },
+      { hex: '#2f455e', name: 'Ночной синий' },
+      { hex: '#3d3e42', name: 'Графит' },
+      { hex: '#5b4b38', name: 'Тёплый песок' },
+      { hex: '#58343c', name: 'Бордо' },
+      { hex: '#493b5c', name: 'Лаванда' },
+    ];
+
+    let tabBody = '';
+    if (state.settingsTab === 'themes') {
+      const filteredSkins = skins.filter((sk) => {
+        if (state.themeCatFilter === 'all') return true;
+        if (state.themeCatFilter === 'light') return sk.mode === 'light';
+        if (state.themeCatFilter === 'dark') return sk.mode !== 'light';
+        return Array.isArray(sk.category) && sk.category.includes(state.themeCatFilter);
+      });
+      const opPct = Math.round((parseFloat(s.wallpaper_opacity || '0.32') || 0.32) * 100);
+
+      tabBody = `
+        <section class="card" style="display:flex; flex-direction:column; gap:18px;">
+          <div class="card-head" style="margin-bottom:0;">
+            <div>
+              <div class="card-title">Режим фона</div>
+              <div class="subtle" style="margin-top:3px;">Выбери чистый адаптивный фон как в ролике или одну из 25 аниме-тем</div>
+            </div>
+            <div class="pill-group">
+              <button class="pill-tab ${s.theme_mode !== 'wallpaper' && s.theme_mode !== 'custom_wallpaper' ? 'active' : ''}" data-set-theme-mode="adaptive">Адаптивный</button>
+              <button class="pill-tab ${s.theme_mode === 'wallpaper' ? 'active' : ''}" data-set-theme-mode="wallpaper">Аниме-темы (${skins.length})</button>
+              ${s.custom_wallpaper_url ? `<button class="pill-tab ${s.theme_mode === 'custom_wallpaper' ? 'active' : ''}" data-set-theme-mode="custom_wallpaper">Свои обои</button>` : ''}
+            </div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <div class="form-label">Источник цвета заднего фона и активных кнопок</div>
+            <div class="pill-group" style="align-self:flex-start;">
+              <button class="pill-tab ${(s.color_source || 'character') === 'character' ? 'active' : ''}" data-color-src="character">Под цвет 3D-персонажа</button>
+              <button class="pill-tab ${s.color_source === 'spotify' ? 'active' : ''}" data-color-src="spotify">Под обложку Spotify</button>
+              <button class="pill-tab ${s.color_source === 'custom' ? 'active' : ''}" data-color-src="custom">Свой оттенок</button>
+            </div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <div class="form-label">Свой базовый оттенок</div>
+            <div class="swatch-row">
+              ${baseSwatches.map((sw) => `
+                <button class="swatch-btn ${s.color_source === 'custom' && (s.custom_accent_hex || '#4c5633').toLowerCase() === sw.hex ? 'active' : ''}" data-pick-accent="${sw.hex}">
+                  <span class="swatch-dot" style="background:${sw.hex};"></span>
+                  <span>${sw.name}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; padding-top:12px; border-top:1px solid var(--border-subtle);">
+            <div style="flex:1; min-width:220px;">
+              <div class="form-label" style="margin-bottom:6px;">Яркость обоев: <strong class="tabular" id="wallOpVal">${opPct}%</strong></div>
+              <input class="range-slider" type="range" id="wallOpacitySlider" min="15" max="65" value="${opPct}" />
+            </div>
+            <div>
+              <button class="soft-pill" id="uploadCustomWallBtn">${IC.plus}<span>Загрузить свои обои</span></button>
+              <input type="file" id="customWallInput" accept=".jpg,.jpeg,.png,.webp" hidden />
+            </div>
+          </div>
+        </section>
+
+        <section class="card" style="display:flex; flex-direction:column; gap:16px;">
+          <div class="card-head" style="margin-bottom:0; flex-wrap:wrap;">
+            <div class="card-title">Коллекция аниме-тем (${filteredSkins.length})</div>
+            <div class="pill-group">
+              <button class="pill-tab ${state.themeCatFilter === 'all' ? 'active' : ''}" data-tcat="all">Все</button>
+              <button class="pill-tab ${state.themeCatFilter === 'anime' ? 'active' : ''}" data-tcat="anime">Аниме</button>
+              <button class="pill-tab ${state.themeCatFilter === 'games' ? 'active' : ''}" data-tcat="games">Игры</button>
+              <button class="pill-tab ${state.themeCatFilter === 'dark' ? 'active' : ''}" data-tcat="dark">Тёмные</button>
+              <button class="pill-tab ${state.themeCatFilter === 'light' ? 'active' : ''}" data-tcat="light">Светлые</button>
+            </div>
+          </div>
+
+          <div class="theme-gallery-grid">
+            ${filteredSkins.map((sk) => `
+              <button class="theme-card ${s.theme_mode === 'wallpaper' && s.wallpaper_skin_id === sk.id ? 'active' : ''}" data-apply-skin="${esc(sk.id)}">
+                <div class="theme-card-img">
+                  <img src="${esc(sk.img)}" alt="${esc(sk.name)}" loading="lazy" />
+                  <span class="theme-card-dot" style="background:${esc(sk.colors?.pink || '#9bbd7d')};"></span>
+                </div>
+                <div class="theme-card-body">
+                  <div class="theme-card-name">${esc(sk.name)}</div>
+                  <div class="theme-card-sub">${esc(sk.sub || '')}</div>
+                </div>
               </button>
             `).join('')}
           </div>
-        </div>
-        <button class="btn-white" type="submit">Сохранить</button>
-      </form>
-    `);
+        </section>
+      `;
+    } else if (state.settingsTab === 'vrm') {
+      const vrmOn = s.vrm_enabled !== '0';
+      const chars = d.companion?.characters || [];
+      const activeCharId = s.active_character || d.companion?.activeCharacter?.id || 'shenhe';
+      tabBody = `
+        <section class="card" style="display:flex; flex-direction:column; gap:18px;">
+          <div class="card-head" style="margin-bottom:0; flex-wrap:wrap;">
+            <div>
+              <div class="card-title">3D-сцена и твои персонажи</div>
+              <div class="subtle" style="margin-top:3px;">Выбери Шэнь Хэ, Аяку или Ху Тао — фон, активные кнопки и 3D-подсветка подстроятся под неё автоматически</div>
+            </div>
+            <button class="soft-pill ${vrmOn ? 'accent' : ''}" id="stToggleVrmBtn">${vrmOn ? 'Сцена включена' : 'Сцена скрыта'}</button>
+          </div>
 
-    const sel = document.getElementById('stMode');
-    sel.addEventListener('change', () => {
-      document.getElementById('stSkinsBox').style.display = sel.value === 'wallpaper' ? 'block' : 'none';
-    });
-    document.querySelectorAll('[data-pskin]').forEach((b) => {
-      b.addEventListener('click', () => {
-        pickedSkin = b.dataset.pskin;
-        document.querySelectorAll('[data-pskin]').forEach((x) => x.classList.toggle('active', x === b));
-      });
-    });
-    document.getElementById('stForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      await apiPost('/api/settings', {
-        owl_day_start_hour: document.getElementById('stOwl').value,
-        blackout_group: document.getElementById('stGrp').value.trim() || '1.1',
-        blackout_address: document.getElementById('stAddr').value.trim(),
-        theme_mode: sel.value,
-        wallpaper_skin_id: pickedSkin,
-      });
-      closeModal();
-      showToast('Настройки сохранены');
-      await loadDashboard(false);
-    });
+          <div class="char-slot-grid">
+            ${chars.map((ch) => {
+              const isAct = ch.id === activeCharId;
+              const isShenhe = ch.id === 'shenhe';
+              return `
+                <article class="char-slot-card ${isAct ? 'active' : ''}">
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                    <div style="display:flex; align-items:center; gap:9px; min-width:0;">
+                      <span class="char-slot-dot" style="background:${esc(ch.rimHex)};"></span>
+                      <div style="font-weight:600; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(ch.name)}</div>
+                    </div>
+                    <span class="status-tag ${isAct ? 'ok' : ''}">${isAct ? 'Активна' : 'Выбрать'}</span>
+                  </div>
+
+                  <div class="subtle">${ch.hasCustomVrm ? 'Привязана своя .vrm-модель' : 'Стоит базовая 3D-заглушка — подгрузи файл .vrm'}</div>
+
+                  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button class="soft-pill ${isAct ? 'accent' : ''}" data-pick-char="${esc(ch.id)}">${isAct ? 'Выбрана' : 'Выбрать'}</button>
+                    <button class="soft-pill" data-upload-char-vrm="${esc(ch.id)}">${IC.plus}<span>Загрузить .vrm</span></button>
+                  </div>
+
+                  <div style="display:flex; flex-direction:column; gap:5px; padding-top:8px; border-top:1px solid var(--border-subtle);">
+                    <a class="char-slot-link" href="${esc(ch.getAnimateUrl)}" target="_blank" rel="noopener">
+                      <span>${isShenhe ? 'VRoid Hub (Shenhe · скачиваемые)' : 'Скачать с getanimate.app'}</span>${IC.arrowUR}
+                    </a>
+                    <a class="char-slot-link" href="${esc(ch.vroidUrl)}" target="_blank" rel="noopener">
+                      <span>${isShenhe ? 'VRoid Hub (申鶴 · японский тег)' : 'Открыть на VRoid Hub'}</span>${IC.arrowUR}
+                    </a>
+                  </div>
+                </article>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="muted" style="padding:14px 16px; border-radius:14px; background:var(--card-inner); line-height:1.5;">
+            Все ссылки для <strong>Шэнь Хэ, Аяки и Ху Тао</strong> ведут на VRoid Hub (для скачивания <code>.vrm</code> нужен вход в Pixiv). Как скачаешь файл, нажми <strong>«Загрузить .vrm»</strong> на карточке персонажа или перетащи его прямо на 3D-сцену справа — он сохранится локально навсегда.
+          </div>
+
+          <div style="display:flex; align-items:center; justify-content:space-between; padding-top:10px; border-top:1px solid var(--border-subtle);">
+            <div>
+              <div style="font-weight:500;">Бережный режим для слабого ноутбука</div>
+              <div class="subtle">Ограничение 30 кадров/с и полная заморозка 3D (0% нагрузки), когда окно не в фокусе</div>
+            </div>
+            <button class="soft-pill ${s.eco_fps_30 !== '0' ? 'accent' : ''}" id="stEcoToggleBtn">${s.eco_fps_30 !== '0' ? '30 FPS · Эко' : '60 FPS'}</button>
+          </div>
+        </section>
+      `;
+    } else if (state.settingsTab === 'music') {
+      const adaptOn = s.media_adaptive_tint !== '0';
+      const srcMode = s.media_source || 'spotify';
+      tabBody = `
+        <section class="card" style="display:flex; flex-direction:column; gap:18px;">
+          <div class="card-head" style="margin-bottom:0; flex-wrap:wrap;">
+            <div>
+              <div class="card-title">Spotify и музыка с ноутбука</div>
+              <div class="subtle" style="margin-top:3px;">Подключается автоматически к Spotify и плеерам Windows — без паролей и API-ключей</div>
+            </div>
+            <div class="pill-group">
+              <button class="pill-tab ${srcMode === 'spotify' ? 'active' : ''}" data-media-src="spotify">Только Spotify</button>
+              <button class="pill-tab ${srcMode === 'all' ? 'active' : ''}" data-media-src="all">Все плееры и браузер</button>
+            </div>
+          </div>
+
+          <div class="spotify-live-card">
+            <div class="spotify-live-art">
+              ${m.cover_data ? `<img src="${esc(m.cover_data)}" alt="" />` : IC.music}
+            </div>
+            <div style="flex:1; min-width:0;">
+              <div style="display:flex; align-items:center; gap:8px; margin-bottom:3px;">
+                <span class="status-tag ${m.status === 'Playing' ? 'ok' : ''}">${m.status === 'Playing' ? `Играет · ${esc(m.app || 'Spotify')}` : m.title ? `На паузе · ${esc(m.app || 'Spotify')}` : 'Ждёт воспроизведения в Spotify'}</span>
+              </div>
+              <div style="font-weight:600; font-size:15.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${m.title ? esc(m.title) : 'Включи любой трек в Spotify на ноутбуке'}</div>
+              <div class="muted" style="margin-top:2px;">${m.artist ? esc(m.artist) : 'Название, обложка и оттенок фона подхватятся сами за пару секунд'}</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <button class="circle-btn" data-media-cmd="prev" title="Предыдущий">${IC.chevL}</button>
+              <button class="circle-btn" data-media-cmd="playpause" title="Пауза / Старт">${m.status === 'Playing' ? IC.pause : IC.play}</button>
+              <button class="circle-btn" data-media-cmd="next" title="Следующий">${IC.chevR}</button>
+            </div>
+          </div>
+
+          <div style="display:flex; align-items:center; justify-content:space-between; padding-top:8px; border-top:1px solid var(--border-subtle);">
+            <div>
+              <div style="font-weight:500;">Адаптировать цвет интерфейса под обложку трека</div>
+              <div class="subtle">Верхнее свечение, активные кнопки и мягкая подсветка 3D-модели подстраиваются под играющий трек</div>
+            </div>
+            <button class="soft-pill ${adaptOn ? 'accent' : ''}" id="stAdaptMusicBtn">${adaptOn ? 'Включено' : 'Выключено'}</button>
+          </div>
+        </section>
+      `;
+    } else {
+      tabBody = `
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">Режим совы и график света</div>
+          </div>
+          <form id="stScheduleForm" style="display:flex; flex-direction:column; gap:14px; max-width:540px;">
+            <div class="form-grid">
+              <div class="form-row">
+                <label class="form-label">Граница суток совы (час)</label>
+                <input class="input-field tabular" type="number" id="stOwl" min="0" max="12" value="${esc(s.owl_day_start_hour || '6')}" />
+              </div>
+              <div class="form-row">
+                <label class="form-label">Группа отключений (Киев)</label>
+                <input class="input-field tabular" id="stGrp" value="${esc(s.blackout_group || '1.1')}" />
+              </div>
+            </div>
+            <div class="form-row">
+              <label class="form-label">Адрес (хранится только локально у тебя)</label>
+              <input class="input-field" id="stAddr" value="${esc(s.blackout_address || 'Київ')}" />
+            </div>
+            <div style="display:flex; gap:10px;">
+              <button class="btn-white" type="submit">Сохранить</button>
+              <button class="soft-pill" type="button" id="stSyncBoBtn">${IC.refresh}<span>Обновить график света</span></button>
+            </div>
+          </form>
+        </section>
+      `;
+    }
+
+    return `
+      <header class="page-header">
+        <h1 class="page-title">Настройки</h1>
+      </header>
+      <div class="sub-toolbar">
+        <div class="pill-group">
+          <button class="pill-tab ${state.settingsTab === 'themes' ? 'active' : ''}" data-st-tab="themes">Оформление и темы</button>
+          <button class="pill-tab ${state.settingsTab === 'vrm' ? 'active' : ''}" data-st-tab="vrm">3D-тянка</button>
+          <button class="pill-tab ${state.settingsTab === 'music' ? 'active' : ''}" data-st-tab="music">Spotify и музыка</button>
+          <button class="pill-tab ${state.settingsTab === 'schedule' ? 'active' : ''}" data-st-tab="schedule">Сова и свет</button>
+        </div>
+      </div>
+      ${tabBody}
+    `;
+  }
+
+  function openSettingsModal() {
+    switchView('settings');
   }
 
   // ================= VIEW EVENT BINDING =================
@@ -1830,6 +2093,94 @@
       showToast('Самочувствие сохранено');
       await loadDashboard(false);
     });
+
+    // Settings view handlers
+    root.querySelectorAll('[data-st-tab]').forEach((b) => b.addEventListener('click', () => { state.settingsTab = b.dataset.stTab; renderView(); }));
+    root.querySelectorAll('[data-tcat]').forEach((b) => b.addEventListener('click', () => { state.themeCatFilter = b.dataset.tcat; renderView(); }));
+    root.querySelectorAll('[data-set-theme-mode]').forEach((b) => b.addEventListener('click', async () => {
+      await apiPost('/api/settings', { theme_mode: b.dataset.setThemeMode });
+      await loadDashboard(false);
+    }));
+    root.querySelectorAll('[data-color-src]').forEach((b) => b.addEventListener('click', async () => {
+      await apiPost('/api/settings', { color_source: b.dataset.colorSrc });
+      await loadDashboard(false);
+    }));
+    root.querySelectorAll('[data-pick-accent]').forEach((b) => b.addEventListener('click', async () => {
+      await apiPost('/api/settings', { color_source: 'custom', custom_accent_hex: b.dataset.pickAccent });
+      await loadDashboard(false);
+    }));
+    root.querySelectorAll('[data-apply-skin]').forEach((b) => b.addEventListener('click', async () => {
+      await apiPost('/api/settings', { theme_mode: 'wallpaper', wallpaper_skin_id: b.dataset.applySkin });
+      showToast('Тема применена');
+      await loadDashboard(false);
+    }));
+    const wallSlider = document.getElementById('wallOpacitySlider');
+    if (wallSlider) {
+      wallSlider.addEventListener('input', () => {
+        const v = Number(wallSlider.value) / 100;
+        document.getElementById('wallOpVal').textContent = `${wallSlider.value}%`;
+        document.documentElement.style.setProperty('--wallpaper-opacity', String(v));
+      });
+      wallSlider.addEventListener('change', async () => {
+        await apiPost('/api/settings', { wallpaper_opacity: (Number(wallSlider.value) / 100).toFixed(2) });
+        await loadDashboard(true);
+      });
+    }
+    document.getElementById('uploadCustomWallBtn')?.addEventListener('click', () => document.getElementById('customWallInput')?.click());
+    document.getElementById('customWallInput')?.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const r = await fetch(`/api/wallpapers/upload?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f });
+      const j = await r.json();
+      if (j.ok) { showToast('Свои обои установлены'); await loadDashboard(false); }
+      else showToast(j.error || 'Ошибка загрузки');
+    });
+    document.getElementById('stToggleVrmBtn')?.addEventListener('click', async () => {
+      const cur = state.dashboard?.settings?.vrm_enabled !== '0';
+      await apiPost('/api/settings', { vrm_enabled: cur ? '0' : '1' });
+      await loadDashboard(false);
+    });
+    root.querySelectorAll('[data-pick-char]').forEach((b) => b.addEventListener('click', async () => {
+      const cid = b.dataset.pickChar;
+      await apiPost('/api/settings', { active_character: cid, companion_id: cid, vrm_enabled: '1' });
+      showToast('Персонаж переключён');
+      await loadDashboard(false);
+    }));
+    root.querySelectorAll('[data-upload-char-vrm]').forEach((b) => b.addEventListener('click', () => {
+      state.pendingVrmChar = b.dataset.uploadCharVrm;
+      document.getElementById('vrmFileInput')?.click();
+    }));
+    document.getElementById('stEcoToggleBtn')?.addEventListener('click', async () => {
+      const cur = state.dashboard?.settings?.eco_fps_30 !== '0';
+      await apiPost('/api/settings', { eco_fps_30: cur ? '0' : '1' });
+      await loadDashboard(false);
+    });
+    document.getElementById('stAdaptMusicBtn')?.addEventListener('click', async () => {
+      const cur = state.dashboard?.settings?.media_adaptive_tint !== '0';
+      await apiPost('/api/settings', { media_adaptive_tint: cur ? '0' : '1' });
+      await loadDashboard(false);
+    });
+    root.querySelectorAll('[data-media-src]').forEach((b) => b.addEventListener('click', async () => {
+      await apiPost('/api/settings', { media_source: b.dataset.mediaSrc });
+      showToast(b.dataset.mediaSrc === 'spotify' ? 'Источник: только Spotify' : 'Источник: все плееры и браузер');
+      await loadDashboard(false);
+    }));
+    root.querySelectorAll('[data-media-cmd]').forEach((b) => b.addEventListener('click', () => apiPost('/api/media/control', { action: b.dataset.mediaCmd }).catch(() => {})));
+    document.getElementById('stScheduleForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await apiPost('/api/settings', {
+        owl_day_start_hour: document.getElementById('stOwl').value,
+        blackout_group: document.getElementById('stGrp').value.trim() || '1.1',
+        blackout_address: document.getElementById('stAddr').value.trim(),
+      });
+      showToast('Настройки сохранены');
+      await loadDashboard(false);
+    });
+    document.getElementById('stSyncBoBtn')?.addEventListener('click', async () => {
+      showToast('Обновляю график света…');
+      await apiPost('/api/blackout/sync', { owl_date: state.selectedDate });
+      await loadDashboard(false);
+    });
   }
 
   // ================= GLOBAL BINDINGS =================
@@ -1851,12 +2202,37 @@
 
     document.getElementById('brandHomeBtn').addEventListener('click', () => switchView('today'));
     document.querySelectorAll('#menuPopover .menu-item[data-view]').forEach((el) => el.addEventListener('click', () => switchView(el.dataset.view)));
-    document.getElementById('menuSettingsItem').addEventListener('click', () => { pop.classList.remove('open'); btn.classList.remove('open'); openSettingsModal(); });
 
     document.querySelectorAll('[data-media-cmd]').forEach((b) => b.addEventListener('click', () => apiPost('/api/media/control', { action: b.dataset.mediaCmd }).catch(() => {})));
     document.getElementById('quickSearchBtn').addEventListener('click', openSearchModal);
-    document.getElementById('openSettingsBtn').addEventListener('click', openSettingsModal);
+    document.getElementById('openSettingsBtn').addEventListener('click', () => switchView('settings'));
     document.getElementById('quickAddBtn').addEventListener('click', openQuickAddModal);
+
+    // 3D Studio Alcove controls & character tabs (Teto / Ayaka / Hu Tao)
+    const toggleVrm = async () => {
+      const cur = state.dashboard?.settings?.vrm_enabled !== '0';
+      await apiPost('/api/settings', { vrm_enabled: cur ? '0' : '1' });
+      await loadDashboard(false);
+    };
+    document.getElementById('toggleVrmTopBtn')?.addEventListener('click', toggleVrm);
+    document.getElementById('vrmHideBtn')?.addEventListener('click', toggleVrm);
+    document.getElementById('vrmResetBtn')?.addEventListener('click', () => window.v4VrmStage?.resetView());
+    document.querySelectorAll('#alcoveCharTabs [data-char]').forEach((b) => b.addEventListener('click', async () => {
+      const cid = b.dataset.char;
+      await apiPost('/api/settings', { active_character: cid, companion_id: cid, vrm_enabled: '1' });
+      await loadDashboard(false);
+    }));
+    document.getElementById('vrmUploadBtn')?.addEventListener('click', () => {
+      state.pendingVrmChar = state.dashboard?.settings?.active_character || 'shenhe';
+      document.getElementById('vrmFileInput')?.click();
+    });
+    document.getElementById('vrmFileInput')?.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      const targetChar = state.pendingVrmChar || state.dashboard?.settings?.active_character || 'shenhe';
+      state.pendingVrmChar = '';
+      if (f) window.v4VrmStage?.uploadModelFile(f, targetChar);
+      e.target.value = '';
+    });
 
     const bd = document.getElementById('modalBackdrop');
     bd.addEventListener('click', (e) => { if (e.target === bd || e.target.closest('[data-close-modal]')) closeModal(); });
@@ -1866,13 +2242,25 @@
       else if (e.key === 'Escape') { closeModal(); pop.classList.remove('open'); btn.classList.remove('open'); }
     });
 
+    // Live 2.5s Spotify & background state sync without full page re-renders
+    let lastMediaSig = '';
     setInterval(async () => {
       if (document.hidden) return;
       try {
         const ping = await apiGet('/api/ping');
+        if (ping.liveMedia && state.dashboard) {
+          const m = ping.liveMedia;
+          const sig = `${m.title}|${m.artist}|${m.status}|${m.accent_hex}|${(m.cover_data || '').length}`;
+          if (sig !== lastMediaSig) {
+            lastMediaSig = sig;
+            state.dashboard.liveMedia = m;
+            applyThemeAndMedia(state.dashboard);
+            if (state.view === 'settings' && state.settingsTab === 'music') renderView();
+          }
+        }
         if (ping.dataVersion && ping.dataVersion !== state.lastDataVersion) await loadDashboard(true);
       } catch {}
-    }, 5000);
+    }, 2500);
   }
 
   bindGlobal();

@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 
 const {
   toDateStr,
@@ -64,7 +64,34 @@ const WEB_PORT = parseInt(process.env.WEB_PORT || '3847', 10);
 const PID_FILE = path.join(__dirname, 'bot.pid');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MODELS_DIR = path.join(PUBLIC_DIR, 'models');
+const VRM_DIR = path.join(PUBLIC_DIR, 'vrm');
+const WALLS_DIR = path.join(PUBLIC_DIR, 'custom-walls');
 fs.mkdirSync(MODELS_DIR, { recursive: true });
+fs.mkdirSync(VRM_DIR, { recursive: true });
+fs.mkdirSync(WALLS_DIR, { recursive: true });
+
+let trackerChild = null;
+function startNativeWinTracker() {
+  const trackerExe = path.join(__dirname, 'bin', 'win-tracker.exe');
+  if (!fs.existsSync(trackerExe)) return;
+  try {
+    trackerChild = spawn(trackerExe, [], {
+      cwd: __dirname,
+      windowsHide: true,
+      stdio: 'ignore',
+      detached: false,
+    });
+    trackerChild.on('exit', () => {
+      trackerChild = null;
+    });
+  } catch (err) {
+    console.error('[win-tracker]', err.message);
+  }
+}
+
+process.on('exit', () => {
+  try { trackerChild?.kill(); } catch {}
+});
 
 let dataVersion = 1;
 function bumpVersion() {
@@ -386,23 +413,33 @@ async function searchMediaPosters(query, mediaType = 'movie') {
   return results;
 }
 
-// ================= ЖИВЫЕ РЕПЛИКИ И ЧАТ С КОМПАНЬОНОМ (ТЭТО / АЯКА / ХУ ТАО) =================
+// ================= ЖИВЫЕ РЕПЛИКИ И ЧАТ С КОМПАНЬОНОМ (ШЭНЬ ХЭ / АЯКА / ХУ ТАО) =================
 
 const COMPANION_PERSONAS = {
-  teto: {
-    id: 'teto',
-    name: 'Касане Тэто',
-    shortName: 'Тэто',
-    accent: '#ef4444',
-    image: '/companions/teto.png',
+  shenhe: {
+    id: 'shenhe',
+    name: 'Шэнь Хэ',
+    shortName: 'Шэнь Хэ',
+    accent: '#7ee2d1',
+    ambientHex: '#254a52',
+    rimHex: '#7ee2d1',
+    fallbackVrm: '/vrm/AvatarSample_A.vrm',
+    getAnimateUrl: 'https://hub.vroid.com/en/search/%23Shenhe?is_downloadable=1',
+    vroidUrl: 'https://hub.vroid.com/en/search/%23%E7%94%B3%E9%B6%B4?is_downloadable=1',
+    image: '',
     stylePrompt:
-      'Ты Касане Тэто — энергичная, слегка язвительная, но заботливая красноволосая компаньонка. Общайся коротко, живо, на русском, на "ты", с лёгкими тёплыми подколками ("Х-хмф...", "Ну ладно, молодец... немножко"). Не используй официоз.',
+      'Ты Шэнь Хэ — сдержанная, собранная и искренняя ученица Адептов. Общайся спокойно, кратко, на русском, на "ты", без лишней суеты и пафоса. Помогай сохранять концентрацию на работе, следить за сном и беречь силы.',
   },
   ayaka: {
     id: 'ayaka',
     name: 'Камисато Аяка',
     shortName: 'Аяка',
-    accent: '#60a5fa',
+    accent: '#7cc4fa',
+    ambientHex: '#284969',
+    rimHex: '#7cc4fa',
+    fallbackVrm: '/vrm/AliciaSolid.vrm',
+    getAnimateUrl: 'https://getanimate.app/models/genshin-impact/ayaka',
+    vroidUrl: 'https://hub.vroid.com/en/characters/5655583429329289333/models/6815724219876931242',
     image: '/companions/ayaka.png',
     stylePrompt:
       'Ты Камисато Аяка — изящная, спокойная и внимательная компаньонка с мягкой поддержкой. Говори коротко, вежливо, на русском, на "ты", поддерживай дисциплину и бережное отношение к сну и свету.',
@@ -411,7 +448,12 @@ const COMPANION_PERSONAS = {
     id: 'hutao',
     name: 'Ху Тао',
     shortName: 'Ху Тао',
-    accent: '#f97316',
+    accent: '#f58b5c',
+    ambientHex: '#6b3224',
+    rimHex: '#f58b5c',
+    fallbackVrm: '/vrm/AvatarSample_A.vrm',
+    getAnimateUrl: 'https://getanimate.app/models/genshin-impact/hu-tao',
+    vroidUrl: 'https://hub.vroid.com/en/characters/3126394925091229470/models/2931226014120177416',
     image: '/companions/hutao.png',
     stylePrompt:
       'Ты Ху Тао — озорная, хитрющая и остроумная компаньонка. Говори коротко, игриво, на русском, на "ты", любишь подколоть за залипание в TikTok/YouTube и бодро зарядить на работу над сценариями.',
@@ -430,14 +472,14 @@ function buildLiveCompanionBubble(companionId, tone, activity, blackout, sleepSt
     if (calm) return `Сейчас отключение по группе ${blackout.group}. ${blackout.nextChangeLabel} — можно набросать идеи для сценариев офлайн.`;
     if (companionId === 'hutao') return `Хе-хе, свет выключили по ${blackout.group}! ${blackout.nextChangeLabel} — самое время придумать гениальный поворот сюжета в темноте.`;
     if (companionId === 'ayaka') return `Сейчас пауза по свету (${blackout.group}). ${blackout.nextChangeLabel} — береги заряд ноутбука и немного передохни.`;
-    return `Света нет (${blackout.group}), но не раскисай! ${blackout.nextChangeLabel} — как включат, сразу форсим сценарии.`;
+    return `Сейчас тишина без света (${blackout.group}). ${blackout.nextChangeLabel}. Сохрани мысли на бумаге, остальное подождёт.`;
   }
 
   if (workMin >= 240) {
     if (calm) return `Уже ${workTxt} работы за день — дневная норма по видео и сценариям выполнена.`;
     if (companionId === 'hutao') return `${workTxt} работы?! Ого, кто-то сегодня в огне! Не забудь попить воды, герой.`;
     if (companionId === 'ayaka') return `${workTxt} сосредоточенной работы — это действительно достойный результат. Горжусь твоей выдержкой.`;
-    return `${workTxt} работы. Х-хмф, ну ладно, молодец… немножко.`;
+    return `Уже ${workTxt} собранной работы. Хороший темп — не забывай вовремя отдыхать.`;
   }
 
   if (videoMin >= 90 && videoMin > workMin) {
@@ -447,14 +489,14 @@ function buildLiveCompanionBubble(companionId, tone, activity, blackout, sleepSt
     if (calm) return `На видео ушло уже ${vTxt}. Лучше переключиться на главный проект, пока есть свет.`;
     if (companionId === 'hutao') return `${vTxt} в видео, серьёзно? Сценарии сами себя не напишут, ай-ай-ай~`;
     if (companionId === 'ayaka') return `Видео отняли уже ${vTxt}. Может, вернёмся к сценариям, пока свет на месте?`;
-    return `Эй, ${vTxt} в видосах — это вообще законно? Свет есть, бегом к сценариям!`;
+    return `На видео ушло ${vTxt}. Лучше вернуть фокус на главный проект, пока есть свет.`;
   }
 
   if (blackout.nextChangeLabel && blackout.currentStatus === 'light') {
     if (calm) return `Свет сейчас есть (${blackout.group}). ${blackout.nextChangeLabel}. В работе: ${workTxt}.`;
     if (companionId === 'hutao') return `Свет горит! ${blackout.nextChangeLabel} — успеваем выжать максимум из смены!`;
     if (companionId === 'ayaka') return `Сейчас светлое окно. ${blackout.nextChangeLabel} — удачное время спокойно закрыть главный блок.`;
-    return `Свет есть, не тупим! ${blackout.nextChangeLabel} — пора форсить сценарии (уже ${workTxt}).`;
+    return `Свет на месте. ${blackout.nextChangeLabel}. В работе уже ${workTxt} — продолжим спокойно.`;
   }
 
   if (sleepStats?.todayMain && !sleepStats.todayMain.confirmed) {
@@ -463,12 +505,12 @@ function buildLiveCompanionBubble(companionId, tone, activity, blackout, sleepSt
 
   if (companionId === 'hutao') return `Йоу, сова! Смена открыта — какой проект сегодня прокачаем первым?`;
   if (companionId === 'ayaka') return `Рада тебя видеть. Посмотрим светлые окна на день и спокойно выстроим график.`;
-  return `Ну что, сова, погнали работать! Твои 5 проектов и светлые окна уже перед тобой.`;
+  return `Я рядом. Светлые окна и твои пять проектов уже перед тобой.`;
 }
 
 async function replyFromCompanion(userMessage) {
-  const companionId = getSetting('companion_id', 'teto') || 'teto';
-  const persona = COMPANION_PERSONAS[companionId] || COMPANION_PERSONAS.teto;
+  const companionId = getSetting('companion_id', 'shenhe') || 'shenhe';
+  const persona = COMPANION_PERSONAS[companionId] || COMPANION_PERSONAS.shenhe;
   const owlDate = getOwlDateStr();
   const act = getActivitySummaryForDate(owlDate);
   const blackout = getOwlDayBlackout(owlDate);
@@ -593,10 +635,30 @@ function buildDashboardPayload(selectedOwlDate) {
     .prepare(`SELECT * FROM sphere_logs WHERE owl_date = ? ORDER BY id DESC`)
     .all(owlDate);
 
-  const companionId = settings.companion_id || 'teto';
-  const persona = COMPANION_PERSONAS[companionId] || COMPANION_PERSONAS.teto;
+  const rawActiveChar = settings.active_character || settings.companion_id || 'shenhe';
+  const activeCharId = COMPANION_PERSONAS[rawActiveChar] ? rawActiveChar : 'shenhe';
+  const persona = COMPANION_PERSONAS[activeCharId];
+  const characters = ['shenhe', 'ayaka', 'hutao'].map((cid) => {
+    const p = COMPANION_PERSONAS[cid];
+    const customVrmUrl = settings[`vrm_url_${cid}`] || '';
+    return {
+      id: p.id,
+      name: p.name,
+      shortName: p.shortName,
+      accent: p.accent,
+      ambientHex: p.ambientHex,
+      rimHex: p.rimHex,
+      fallbackVrm: p.fallbackVrm,
+      customVrmUrl,
+      resolvedVrmUrl: customVrmUrl || p.fallbackVrm,
+      hasCustomVrm: Boolean(customVrmUrl),
+      getAnimateUrl: p.getAnimateUrl,
+      vroidUrl: p.vroidUrl,
+    };
+  });
+  const activeCharacter = characters.find((c) => c.id === activeCharId) || characters[0];
   const companionBubble = buildLiveCompanionBubble(
-    companionId,
+    activeCharId,
     settings.companion_tone || 'playful',
     activity,
     blackout,
@@ -610,6 +672,22 @@ function buildDashboardPayload(selectedOwlDate) {
       .readdirSync(MODELS_DIR)
       .filter((f) => /\.(vrm|glb)$/i.test(f))
       .map((f) => ({ name: f, url: `/models/${encodeURIComponent(f)}` }));
+  } catch {}
+
+  const builtinVrmModels = [];
+  try {
+    const vrmMeta = {
+      'AvatarSample_A.vrm': { name: 'Аниме-тян (VRoid A)', desc: 'Современная 3D-модель VRoid Studio' },
+      'AliciaSolid.vrm': { name: 'Алисия (3D Классика)', desc: 'Лёгкая 3D-модель (7.8 МБ)' },
+    };
+    for (const f of fs.readdirSync(VRM_DIR).filter((x) => /\.(vrm|glb)$/i.test(x))) {
+      builtinVrmModels.push({
+        file: f,
+        name: vrmMeta[f]?.name || f.replace(/\.(vrm|glb)$/i, ''),
+        desc: vrmMeta[f]?.desc || 'Встроенная 3D-модель',
+        url: `/vrm/${encodeURIComponent(f)}`,
+      });
+    }
   } catch {}
 
   // Лента 7 дней вокруг выбранного дня для экрана «Сегодня» (как на видео!)
@@ -654,7 +732,10 @@ function buildDashboardPayload(selectedOwlDate) {
     companion: {
       ...persona,
       bubble: companionBubble,
+      activeCharacter,
+      characters,
       all: Object.values(COMPANION_PERSONAS),
+      builtinVrmModels,
       customModels,
     },
     chat: getChatMessages(40),
@@ -680,11 +761,11 @@ function startServer() {
         return;
       }
 
-      if (req.method === 'GET' && (pathname.startsWith('/css/') || pathname.startsWith('/js/') || pathname.startsWith('/fonts/') || pathname.startsWith('/vendor/') || pathname.startsWith('/companions/') || pathname.startsWith('/gallery/') || pathname.startsWith('/models/'))) {
+      if (req.method === 'GET' && (pathname.startsWith('/css/') || pathname.startsWith('/js/') || pathname.startsWith('/fonts/') || pathname.startsWith('/vendor/') || pathname.startsWith('/companions/') || pathname.startsWith('/gallery/') || pathname.startsWith('/models/') || pathname.startsWith('/vrm/') || pathname.startsWith('/custom-walls/'))) {
         const rel = pathname.replace(/^\/+/, '');
         const resolved = path.resolve(PUBLIC_DIR, rel);
         if (resolved.startsWith(path.resolve(PUBLIC_DIR) + path.sep)) {
-          const cache = pathname.startsWith('/vendor/') || pathname.startsWith('/fonts/') || pathname.startsWith('/companions/') || pathname.startsWith('/gallery/')
+          const cache = pathname.startsWith('/vendor/') || pathname.startsWith('/fonts/') || pathname.startsWith('/vrm/') || pathname.startsWith('/companions/') || pathname.startsWith('/gallery/')
             ? 'public, max-age=86400'
             : 'no-cache';
           if (serveStaticFile(res, resolved, cache)) return;
@@ -697,7 +778,7 @@ function startServer() {
 
       // ===== API =====
       if (pathname === '/api/ping' && req.method === 'GET') {
-        sendJson(res, 200, { ok: true, version: '4.0.0', dataVersion });
+        sendJson(res, 200, { ok: true, version: '4.0.2', dataVersion, liveMedia: liveMediaState });
         return;
       }
 
@@ -751,7 +832,7 @@ function startServer() {
         return;
       }
 
-      // Загрузка пользовательской 3D-модели (.vrm / .glb)
+      // Загрузка пользовательской 3D-модели (.vrm / .glb) с привязкой к персонажу
       if (pathname === '/api/models/upload' && req.method === 'POST') {
         const rawName = String(parsedUrl.searchParams.get('name') || 'custom.vrm');
         const safeName = path.basename(rawName).replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -761,10 +842,36 @@ function startServer() {
         }
         const buf = await readBody(req, 60 * 1024 * 1024);
         fs.writeFileSync(path.join(MODELS_DIR, safeName), buf);
-        setSetting('companion_vrm_file', `/models/${encodeURIComponent(safeName)}`);
-        setSetting('companion_id', 'custom_vrm');
+        const url = `/models/${encodeURIComponent(safeName)}`;
+        const charParam = String(parsedUrl.searchParams.get('character') || '').toLowerCase();
+        if (['shenhe', 'ayaka', 'hutao'].includes(charParam)) {
+          setSetting(`vrm_url_${charParam}`, url);
+          setSetting('active_character', charParam);
+          setSetting('companion_id', charParam);
+        }
+        setSetting('companion_vrm_file', url);
+        setSetting('vrm_model_url', url);
+        setSetting('vrm_enabled', '1');
         bumpVersion();
-        sendJson(res, 200, { ok: true, url: `/models/${encodeURIComponent(safeName)}`, name: safeName });
+        sendJson(res, 200, { ok: true, url, name: safeName, character: charParam || '' });
+        return;
+      }
+
+      // Загрузка своих обоев (.jpg / .png / .webp)
+      if (pathname === '/api/wallpapers/upload' && req.method === 'POST') {
+        const rawName = String(parsedUrl.searchParams.get('name') || 'wall.jpg');
+        const safeName = `wall_${Date.now()}_${path.basename(rawName).replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+        if (!/\.(jpg|jpeg|png|webp)$/i.test(safeName)) {
+          sendJson(res, 400, { ok: false, error: 'Поддерживаются только JPG, PNG и WebP' });
+          return;
+        }
+        const buf = await readBody(req, 20 * 1024 * 1024);
+        fs.writeFileSync(path.join(WALLS_DIR, safeName), buf);
+        const url = `/custom-walls/${encodeURIComponent(safeName)}`;
+        setSetting('custom_wallpaper_url', url);
+        setSetting('theme_mode', 'custom_wallpaper');
+        bumpVersion();
+        sendJson(res, 200, { ok: true, url, name: safeName });
         return;
       }
 
@@ -772,8 +879,9 @@ function startServer() {
       if (req.method === 'POST') {
         const body = await readJsonBody(req);
 
-        // Пульс от нативного C# трекера (активное окно + АФК + системный плеер Windows)
+        // Пульс от нативного C# трекера (активное окно + АФК + системный плеер Windows / Spotify)
         if (pathname === '/api/system/pulse') {
+          let shouldBump = false;
           if (body.app_name || body.is_afk) {
             recordActivityPulse({
               app_name: body.app_name || '',
@@ -782,25 +890,42 @@ function startServer() {
               idle_sec: Number(body.idle_sec) || 0,
               duration_sec: Number(body.duration_sec) || 5,
             });
+            if (Math.floor(Date.now() / 1000) % 30 < 6) shouldBump = true;
           }
-          if (body.media && typeof body.media === 'object') {
-            const m = body.media;
+          const mediaSource = getSetting('media_source', 'spotify') || 'spotify';
+          const chosen = mediaSource === 'spotify'
+            ? (body.spotify || (body.media?.is_spotify ? body.media : null))
+            : (body.media || body.spotify || null);
+
+          if (chosen && typeof chosen === 'object') {
+            const m = chosen;
+            const prevSig = `${liveMediaState.title}::${liveMediaState.artist}::${liveMediaState.status}`;
+            const nextTitle = String(m.title || '').trim();
+            const nextArtist = String(m.artist || '').trim();
+            const nextStatus = String(m.status || 'Stopped');
             liveMediaState = {
-              title: String(m.title || '').trim(),
-              artist: String(m.artist || '').trim(),
+              title: nextTitle,
+              artist: nextArtist,
               app: String(m.app || '').trim(),
-              status: String(m.status || 'Stopped'),
-              cover_data: m.cover_data !== undefined ? String(m.cover_data) : liveMediaState.cover_data,
-              accent_hex: m.accent_hex || liveMediaState.accent_hex || '#6d7c47',
+              is_spotify: Boolean(m.is_spotify),
+              status: nextStatus,
+              cover_data: m.cover_data !== undefined ? String(m.cover_data) : (nextTitle === liveMediaState.title ? liveMediaState.cover_data : ''),
+              accent_hex: m.accent_hex || (nextTitle === liveMediaState.title ? liveMediaState.accent_hex : '#4c5633'),
               updatedAt: Date.now(),
             };
-            if (liveMediaState.status === 'Playing' && liveMediaState.title) {
+            if (`${nextTitle}::${nextArtist}::${nextStatus}` !== prevSig) shouldBump = true;
+            // Записываем в «Трек месяца» только музыку (не стримы Kick/Twitch и не видео)
+            const isStreamLike = /live stream|watch live|twitch|kick|youtube/i.test(nextTitle);
+            if (liveMediaState.status === 'Playing' && liveMediaState.title && !isStreamLike) {
               recordMusicTrack(liveMediaState);
             }
+          } else if (mediaSource === 'spotify' && liveMediaState.title && !liveMediaState.is_spotify) {
+            liveMediaState = { title: '', artist: '', app: 'Spotify', is_spotify: false, status: 'Stopped', cover_data: '', accent_hex: '#4c5633', updatedAt: Date.now() };
+            shouldBump = true;
           }
-          bumpVersion();
+          if (shouldBump) bumpVersion();
           const cmds = pendingDesktopCommands.splice(0, pendingDesktopCommands.length);
-          sendJson(res, 200, { ok: true, commands: cmds });
+          sendJson(res, 200, { ok: true, commands: cmds, spotify_only: mediaSource === 'spotify' });
           return;
         }
 
@@ -1001,7 +1126,10 @@ function startServer() {
           const allowed = [
             'owl_day_start_hour', 'work_start_hour', 'blackout_group', 'blackout_address',
             'companion_enabled', 'companion_id', 'companion_tone', 'companion_vrm_file',
-            'theme_mode', 'wallpaper_skin_id', 'sound_enabled', 'eco_fps_30',
+            'vrm_enabled', 'vrm_model_url',
+            'color_source', 'active_character', 'vrm_url_shenhe', 'vrm_url_ayaka', 'vrm_url_hutao',
+            'theme_mode', 'wallpaper_skin_id', 'wallpaper_opacity', 'custom_accent_hex', 'custom_wallpaper_url', 'media_adaptive_tint', 'media_source',
+            'sound_enabled', 'eco_fps_30',
             'weekly_goal_sport_min', 'weekly_goal_work_tasks', 'weekly_goal_work_hours',
             'weekly_goal_hobby_min', 'weekly_goal_music_days', 'gemini_api_key',
           ];
@@ -1028,6 +1156,7 @@ function startServer() {
   server.listen(WEB_PORT, '127.0.0.1', () => {
     try { fs.writeFileSync(PID_FILE, String(process.pid), 'utf8'); } catch {}
     console.log(`HelpTool v4.0 запущен локально: http://127.0.0.1:${WEB_PORT}/ (Telegram и туннель отключены)`);
+    startNativeWinTracker();
     syncKyivBlackoutSchedule(false).catch(() => {});
     setInterval(() => {
       syncKyivBlackoutSchedule(false).catch(() => {});
