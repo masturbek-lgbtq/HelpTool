@@ -1,7 +1,7 @@
 {
   "name": "personal-assistant-bot",
-  "version": "3.1.1",
-  "description": "Личный помощник: график, задачи, привычки, планы и книги (Windows, iPhone и Telegram)",
+  "version": "4.0.4",
+  "description": "Личный помощник 4.0 — локальный центр дня для Windows: живые 3D-компаньоны, iOS-анимация, Spotify, график света, проекты и статистика",
   "main": "bot.js",
   "scripts": {
     "start": "node bot.js"
