@@ -6,33 +6,28 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '4.0.4';
+  const APP_VERSION = '4.1.0';
   let modalClearTimer = 0;
   let animateNextRender = true;
   let viewAnimTimer = 0;
   let lastCaptionText = '';
 
   const state = {
-    view: 'today', // 'today' | 'stats' | 'projects' | 'calendar' | 'media' | 'diary' | 'settings'
+    view: 'today', // 'today' | 'plans' | 'projects' | 'media' | 'activity' | 'settings'
     settingsTab: 'themes', // 'themes' | 'vrm' | 'music' | 'schedule'
     themeCatFilter: 'all', // 'all' | 'anime' | 'games' | 'dark' | 'light'
-    statsTab: 'spheres', // 'spheres' | 'activity'
-    planScope: 'personal', // 'personal' | 'work'
-    calScope: 'all', // 'all' | 'personal' | 'work'
-    calMode: 'month', // 'month' | 'week'
-    diaryTab: 'sleep', // 'sleep' | 'habits'
+    plansTab: 'list', // 'list' | 'calendar'
+    activityTab: 'pc', // 'pc' | 'sleep' | 'habits'
     sleepKind: 'main', // 'main' | 'nap'
     sleepDays: 7,
     sleepFormOpen: false,
-    radarPeriod: 'week', // 'week' | 'month'
     mediaTypeFilter: 'all', // 'all' | 'movie' | 'series' | 'anime' | 'book'
-    mediaStatusFilter: 'all', // 'all' | 'planned' | 'watching' | 'done'
+    mediaStatusFilter: 'all', // 'all' | 'unwatched'
     mediaSearch: '',
     tierFilter: 'all', // 'all' | 'S' | 'A' | 'B' | 'C' | 'D' | 'none'
     selectedDate: '',
     calendarYm: '',
     dashboard: null,
-    radarData: null,
     calendarData: null,
     sleepData: null,
     lastDataVersion: 0,
@@ -160,9 +155,9 @@
 
   function syncSlidingPills(scope = document) {
     if (!scope || !scope.querySelectorAll) return;
-    const groups = scope.querySelectorAll('.pill-group, #alcoveCharTabs');
+    const groups = scope.querySelectorAll('.pill-group, #alcoveCharTabs, #mainNavTabs');
     groups.forEach((group) => {
-      const activeBtn = group.querySelector('.pill-tab.active, .alcove-tab.active');
+      const activeBtn = group.querySelector('.pill-tab.active, .alcove-tab.active, .top-nav-tab.active');
       let thumb = group.querySelector(':scope > .ios-seg-thumb');
       const created = !thumb;
       if (!activeBtn) {
@@ -354,19 +349,23 @@
   }
 
   async function switchView(viewName) {
-    state.view = viewName;
+    const legacyMap = { stats: 'activity', diary: 'activity', calendar: 'plans' };
+    if (viewName === 'diary') state.activityTab = 'sleep';
+    if (viewName === 'calendar') state.plansTab = 'calendar';
+    const nextView = legacyMap[viewName] || viewName;
+    state.view = nextView;
     animateNextRender = true;
-    document.querySelectorAll('#menuPopover .menu-item[data-view]').forEach((el) => {
-      el.classList.toggle('active', el.dataset.view === viewName);
-    });
-    document.getElementById('menuPopover').classList.remove('open');
-    document.getElementById('menuBtn').classList.remove('open');
 
-    if (viewName === 'stats') {
-      state.radarData = await apiGet(`/api/radar?period=${state.radarPeriod}&date=${encodeURIComponent(state.selectedDate)}`);
-    } else if (viewName === 'calendar') {
+    document.querySelectorAll('#mainNavTabs [data-view]').forEach((el) => {
+      el.classList.toggle('active', el.dataset.view === nextView);
+    });
+    const navTabs = document.getElementById('mainNavTabs');
+    if (navTabs?.parentElement) syncSlidingPills(navTabs.parentElement);
+    document.getElementById('openSettingsBtn')?.classList.toggle('active', nextView === 'settings');
+
+    if (nextView === 'plans' && state.plansTab === 'calendar') {
       state.calendarData = await apiGet(`/api/calendar?ym=${encodeURIComponent(state.calendarYm || state.selectedDate.slice(0, 7))}`);
-    } else if (viewName === 'diary') {
+    } else if (nextView === 'activity' && state.activityTab === 'sleep') {
       state.sleepData = await apiGet(`/api/sleep/range?days=${state.sleepDays}&date=${encodeURIComponent(state.selectedDate)}`);
     }
     renderView();
@@ -379,14 +378,13 @@
     const root = document.getElementById('viewRoot');
     try {
       if (state.view === 'today') root.innerHTML = renderToday(d);
-      else if (state.view === 'stats') root.innerHTML = renderStats(d);
+      else if (state.view === 'plans') root.innerHTML = renderPlans(d);
       else if (state.view === 'projects') root.innerHTML = renderProjects(d);
-      else if (state.view === 'calendar') root.innerHTML = renderCalendar(d);
       else if (state.view === 'media') root.innerHTML = renderMedia(d);
-      else if (state.view === 'diary') root.innerHTML = renderDiary(d);
+      else if (state.view === 'activity') root.innerHTML = renderActivity(d);
       else if (state.view === 'settings') root.innerHTML = renderSettings(d);
       bindViewEvents();
-      syncSlidingPills(root);
+      syncSlidingPills(document);
       if (animateNextRender) {
         animateNextRender = false;
         clearTimeout(viewAnimTimer);
@@ -402,7 +400,7 @@
   }
   window.v4RefreshDashboard = () => loadDashboard(false);
 
-  // ================= SCREEN 1: СЕГОДНЯ (EXACT VIDEO FRAME 00:08) =================
+  // ================= SCREEN 1: СЕГОДНЯ (CALM 3-BLOCK DESIGN) =================
 
   function hasBlockConflict(block, blackout) {
     if (!blackout?.halfHours) return false;
@@ -419,20 +417,12 @@
     const owlStart = d.owlStartHour ?? 6;
     const blocks = d.timeBlocks || [];
     const conflicts = blocks.filter((b) => !b.is_done && hasBlockConflict(b, bo)).length;
+    const isToday = d.owlDate === d.todayOwl;
 
-    const weekItems = (d.weekRibbon || []).map((wd) => `
-      <button class="wday-item ${wd.isToday ? 'today' : ''} ${wd.isSelected ? 'selected' : ''}" data-pick-date="${wd.date}">
-        <span class="wday-name">${wd.dayShort}</span>
-        <span class="wday-num tabular">${wd.dayNum}</span>
-      </button>
-    `).join('');
-
-    // Plans filtered by Personal / Work toggle (like video)
+    // Unified task list (today + overdue, NO Personal/Work clutter)
     const allDayPlans = [...(d.plans?.today || []), ...(d.plans?.overdue || [])];
-    const filteredPlans = allDayPlans.filter((p) => (p.scope || 'personal') === state.planScope);
-
-    const plansHtml = filteredPlans.length
-      ? filteredPlans.map((p) => `
+    const plansHtml = allDayPlans.length
+      ? allDayPlans.map((p) => `
           <div class="plan-row ${p.is_done ? 'done' : ''}">
             <button class="check-dot ${p.is_done ? 'checked' : ''}" data-toggle-plan="${p.id}">${IC.check}</button>
             <span class="plan-text">${esc(p.title)}</span>
@@ -441,9 +431,9 @@
             <button class="row-del" data-del-plan="${p.id}" title="Удалить">${IC.x}</button>
           </div>
         `).join('')
-      : `<div class="muted" style="padding:10px 4px;">На сегодня планов нет</div>`;
+      : `<div class="muted" style="padding:8px 2px;">На сегодня задач нет</div>`;
 
-    // Blackout 48 half-hour slots (quiet desaturated capsule)
+    // Blackout 48 half-hour slots
     let hourTicks = '';
     for (let i = 0; i < 12; i++) {
       const h = (owlStart + i * 2) % 24;
@@ -455,9 +445,8 @@
       const lbl = st === 'off' ? 'Отключение' : st === 'light' ? 'Свет есть' : st === 'maybe' ? 'Возможно' : 'Нет данных';
       return `<div class="bo-slot ${st}" data-toggle-bo="${idx}" title="${c1}–${c2} · ${lbl}"></div>`;
     }).join('');
-    const nowPct = d.owlDate === d.todayOwl ? ((d.nowOwlMin / 1440) * 100).toFixed(2) : -1;
+    const nowPct = isToday ? ((d.nowOwlMin / 1440) * 100).toFixed(2) : -1;
 
-    // Light windows (or tomorrow's upcoming windows if past midnight)
     let lightWinsText = '';
     if ((bo.lightWindows || []).length) {
       lightWinsText = bo.lightWindows.map((w) => `${w.startClock}–${w.endClock}`).join(' · ');
@@ -484,333 +473,234 @@
             </div>
           `;
         }).join('')
-      : `<button class="soft-pill" id="quickOwlShiftBtn" style="align-self:flex-start;">${IC.plus}<span>Поставить смену совы: 16:00–21:00 Видео и сценарии</span></button>`;
+      : `<button class="soft-pill" id="quickOwlShiftBtn" style="align-self:flex-start;">${IC.plus}<span>Поставить смену: 16:00–21:00 Видео и сценарии</span></button>`;
 
-    // Habits inner cards (1:1 video frame 00:08)
-    const habits = d.habitsWeek?.habits || [];
-    const habitsHtml = habits.length
-      ? `<div class="habits-grid">
-          ${habits.map((h) => {
-            const doneToday = h.days.find((x) => x.isToday)?.done ? 1 : 0;
-            return `
-              <div class="habit-box">
-                <div class="habit-top">
-                  <div>
-                    <div class="habit-title">${esc(h.title)}</div>
-                    <div class="habit-sub">${doneToday} из 1 за день</div>
-                  </div>
-                  <button class="row-del" data-del-habit="${h.id}" title="Удалить привычку">${IC.x}</button>
-                </div>
-                <div class="habit-week-row">
-                  ${h.days.map((day) => `
-                    <button class="hday-cell ${day.isToday ? 'today' : ''} ${day.done ? 'done' : ''}"
-                            data-toggle-habit="${h.id}" data-habit-date="${day.date}"
-                            title="${day.label} (${day.date})">
-                      ${day.done ? IC.flame : day.label}
-                    </button>
-                  `).join('')}
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>`
-      : `<div class="muted" style="padding:6px 2px;">Нажми +, чтобы добавить первую привычку</div>`;
-
-    // Right Column: Сводка дня (EXACT video frame 00:08 — NO XP!)
     const sleepMain = d.sleep?.todayMain;
-    const sleepVal = sleepMain ? fmtDurMin(sleepMain.duration_min) : '—';
     const act = d.activity || {};
-    const topTrack = d.music?.topTrack;
-    const focusProj = (d.projects || []).find((p) => p.status === 'focus') || d.projects?.[0];
-
+    const boDotCls = bo.currentStatus === 'off' ? 'off' : bo.currentStatus === 'light' ? 'ok' : 'neutral';
+    const boSummaryVal = bo.currentStatus === 'off' ? 'Отключение' : bo.currentStatus === 'light' ? 'Есть свет' : 'Нет данных';
     const boStatusTag = bo.currentStatus === 'off'
       ? `<span class="status-tag off">Нет света · ${esc(bo.group || '47.1')}</span>`
       : bo.currentStatus === 'light'
       ? `<span class="status-tag ok">Свет есть · ${esc(bo.group || '47.1')}</span>`
       : `<span class="status-tag">Группа ${esc(bo.group || '47.1')}</span>`;
 
-    const boSummaryVal = bo.currentStatus === 'off'
-      ? 'Отключение'
-      : bo.currentStatus === 'light'
-      ? 'Есть свет'
-      : `Группа ${bo.group || '47.1'}`;
+    const sleepMoodTxt = (sleepMain || d.mood)
+      ? `${sleepMain ? fmtDurMin(sleepMain.duration_min) : '—'}${d.mood ? ` · ${d.mood.score}/10` : ''}`
+      : 'Отметить';
 
     return `
       <header class="page-header">
         <div>
-          <h1 class="page-title">${d.owlDate === d.todayOwl ? 'Сегодня' : fmtDateShortRu(d.owlDate)}</h1>
+          <h1 class="page-title">${isToday ? 'Сегодня' : fmtDateShortRu(d.owlDate)}</h1>
           <div class="page-sub">${fmtDateFullRu(d.owlDate)}</div>
         </div>
-        <div class="week-strip-wrap">
-          <button class="circle-btn" data-shift-day="-7" title="Прошлая неделя">${IC.chevL}</button>
-          <div class="week-strip">${weekItems}</div>
-          <button class="circle-btn" data-shift-day="7" title="Следующая неделя">${IC.chevR}</button>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button class="circle-btn" data-shift-day="-1" title="Вчера">${IC.chevL}</button>
+          <button class="soft-pill" id="jumpTodayBtn" ${isToday ? 'style="opacity:0.55;"' : ''}>Сегодня</button>
+          <button class="circle-btn" data-shift-day="1" title="Завтра">${IC.chevR}</button>
         </div>
       </header>
 
-      <section class="today-grid">
-        <!-- Left Column -->
-        <div class="stack-col">
-          <!-- План -->
-          <div class="card">
-            <div class="card-head">
-              <div class="card-title">План</div>
-              <div style="display:flex; align-items:center; gap:8px;">
-                <div class="pill-group">
-                  <button class="pill-tab ${state.planScope === 'personal' ? 'active' : ''}" data-plan-scope="personal">Личное</button>
-                  <button class="pill-tab ${state.planScope === 'work' ? 'active' : ''}" data-plan-scope="work">Работа</button>
-                </div>
-                <button class="circle-btn" id="openPlanAddBtn" title="Добавить задачу">${IC.plus}</button>
-              </div>
-            </div>
-            <div class="plan-rows">${plansHtml}</div>
-          </div>
+      <div class="today-clean-stack">
+        <!-- Block 1: 3 Compact KPI Chips -->
+        <section class="day-kpi-strip">
+          <button class="day-kpi-card" id="kpiPcBtn">
+            <span class="day-kpi-lbl">${IC.monitor}<span>Активен за ПК</span></span>
+            <span class="day-kpi-val tabular">${fmtDurSec(act.activeSec || 0)}</span>
+          </button>
+          <button class="day-kpi-card" id="kpiLightBtn">
+            <span class="day-kpi-lbl">${IC.bolt}<span>Свет (${esc(bo.group || '47.1')})</span></span>
+            <span class="day-kpi-val"><span class="status-dot ${boDotCls}"></span><span>${esc(boSummaryVal)}</span></span>
+          </button>
+          <button class="day-kpi-card" id="kpiSleepBtn">
+            <span class="day-kpi-lbl">${IC.moon}<span>Сон и настроение</span></span>
+            <span class="day-kpi-val tabular">${esc(sleepMoodTxt)}</span>
+          </button>
+        </section>
 
-          <!-- График дня и свет -->
-          <div class="card">
-            <div class="card-head" style="margin-bottom:14px;">
-              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                <div class="card-title">График дня</div>
-                ${boStatusTag}
-              </div>
-              <div class="card-actions-inline">
-                <button class="soft-pill" id="addBlockBtn">${IC.plus}<span>Блок</span></button>
-                ${conflicts > 0
-                  ? `<button class="soft-pill accent" id="snapLightBtn">Подстроить (${conflicts})</button>`
-                  : `<button class="soft-pill" id="snapLightBtn">Подстроить</button>`}
-                <button class="soft-pill" id="pasteBlackoutBtn" title="Вставить экстренный график текстом">Текст</button>
-                <button class="circle-btn" id="syncBlackoutBtn" title="Обновить график света">${IC.refresh}</button>
-              </div>
+        <!-- Block 2: Full-width Schedule & Blackout Card -->
+        <section class="card" id="todayScheduleCard">
+          <div class="card-head" style="margin-bottom:14px;">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:nowrap;">
+              <div class="card-title">График дня</div>
+              ${boStatusTag}
             </div>
-
-            <div class="blackout-capsule-wrap">
-              <div class="capsule-hours">${hourTicks}</div>
-              <div class="blackout-capsule">
-                ${boSlots}
-                ${nowPct >= 0 ? `<div class="capsule-now" style="left:${nowPct}%;" title="Сейчас ${d.nowClock}"></div>` : ''}
-              </div>
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
-                <span class="subtle tabular">
-                  ${lightWinsText ? `Светлые окна: ${esc(lightWinsText)}` : 'Нажми на любой слот, чтобы переключить свет вручную'}
-                </span>
-                <button class="subtle" style="color:var(--text-2);" data-shift-day="1">Завтра →</button>
-              </div>
-            </div>
-
-            <div style="display:flex; flex-direction:column; gap:7px;">
-              ${blocksHtml}
+            <div class="card-actions-inline">
+              <button class="soft-pill" id="addBlockBtn">${IC.plus}<span>Блок</span></button>
+              ${conflicts > 0
+                ? `<button class="soft-pill accent" id="snapLightBtn">Подстроить (${conflicts})</button>`
+                : `<button class="soft-pill" id="snapLightBtn">Подстроить</button>`}
             </div>
           </div>
 
-          <!-- Привычки -->
-          <div class="card">
-            <div class="card-head">
-              <div class="card-title">Привычки</div>
-              <button class="circle-btn" id="openHabitAddBtn" title="Добавить привычку">${IC.plus}</button>
+          <div class="blackout-capsule-wrap">
+            <div class="capsule-hours">${hourTicks}</div>
+            <div class="blackout-capsule">
+              ${boSlots}
+              ${nowPct >= 0 ? `<div class="capsule-now" style="left:${nowPct}%;" title="Сейчас ${d.nowClock}"></div>` : ''}
             </div>
-            ${habitsHtml}
-          </div>
-        </div>
-
-        <!-- Right Column (EXACT video frame 00:08) -->
-        <div class="stack-col">
-          <div class="card">
-            <div class="card-head" style="margin-bottom:20px;">
-              <div class="card-title">Сводка дня</div>
-              <button class="circle-btn" data-jump="stats" title="Открыть статистику">${IC.arrowUR}</button>
-            </div>
-
-            <div class="summary-top-pair">
-              <div style="cursor:pointer;" data-jump="diary">
-                <div class="summary-metric-lbl">${IC.moon}<span>Сон</span></div>
-                <div class="summary-metric-val tabular">${sleepVal}</div>
-              </div>
-              <div style="cursor:pointer;" id="quickMoodBtn">
-                <div class="summary-metric-lbl">${IC.smile}<span>Настроение</span></div>
-                <div style="font-size:15px; font-weight:600; margin-top:4px; display:inline-flex; align-items:center; gap:5px;">
-                  ${d.mood ? `<span class="tabular" style="font-size:24px; font-weight:700;">${d.mood.score}/10</span>` : `${IC.plus}<span>Оценить</span>`}
-                </div>
-              </div>
-            </div>
-
-            <div class="summary-list">
-              <div class="summary-row" style="cursor:pointer;" id="jumpActivityRow">
-                <span class="summary-row-l">${IC.monitor}<span>Активность ПК</span></span>
-                <span class="summary-row-r tabular">${fmtDurSec(act.activeSec || 0)}</span>
-              </div>
-              <div class="summary-row">
-                <span class="summary-row-l">${IC.headphones}<span>Прослушивания</span></span>
-                <span class="summary-row-r tabular">${d.music?.todayCount || 0}</span>
-              </div>
-              <div class="summary-row">
-                <span class="summary-row-l">${IC.bolt}<span>Свет (${esc(bo.group || '47.1')})</span></span>
-                <span class="summary-row-r">${esc(boSummaryVal)}</span>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+              <span class="subtle tabular">
+                ${lightWinsText ? `Светлые окна: ${esc(lightWinsText)}` : 'Нажми на слот, чтобы переключить свет вручную'}
+              </span>
+              <div style="display:inline-flex; align-items:center; gap:10px;">
+                <button class="quiet-link" id="pasteBlackoutBtn">Вставить текстом</button>
+                <span class="subtle">·</span>
+                <button class="quiet-link" id="syncBlackoutBtn">Обновить</button>
+                <span class="subtle">·</span>
+                <button class="quiet-link" data-shift-day="1">Завтра →</button>
               </div>
             </div>
           </div>
 
-          <!-- Трек месяца -->
-          <div class="card track-card">
-            <div class="track-art">
-              ${topTrack?.cover_data ? `<img src="${esc(topTrack.cover_data)}" alt="" />` : IC.music}
-            </div>
-            <div style="flex:1; min-width:0;">
-              <div class="subtle">Трек месяца</div>
-              <div style="font-weight:600; font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                ${topTrack ? esc(topTrack.title) : 'Пока нет треков'}
-              </div>
-              <div class="subtle">${topTrack ? esc(topTrack.artist || `${topTrack.plays} просл.`) : 'Подтянется из плеера Windows'}</div>
-            </div>
-            <button class="circle-btn" data-jump="stats">${IC.chevR}</button>
+          <div style="display:flex; flex-direction:column; gap:7px;">
+            ${blocksHtml}
           </div>
+        </section>
 
-          <!-- Спорт, хобби и игры -->
-          <div class="card slim-action-card" id="openSphereModalCard">
-            <span style="display:flex; align-items:center; gap:10px; font-weight:500;">
-              ${IC.pulse}
-              <span>Спорт, хобби и игры</span>
-            </span>
-            <span class="circle-btn">${IC.plus}</span>
+        <!-- Block 3: Clean Unified Task Checklist -->
+        <section class="card">
+          <div class="card-head" style="margin-bottom:12px;">
+            <div class="card-title">Задачи на сегодня</div>
+            <button class="circle-btn" id="openPlanAddBtn" title="Добавить задачу">${IC.plus}</button>
           </div>
-
-          <!-- Проекты в фокусе -->
-          ${focusProj ? `
-            <div class="card slim-action-card" data-jump="projects">
-              <div style="min-width:0;">
-                <div class="subtle">Главный проект</div>
-                <div style="font-weight:600; font-size:14.5px; margin-top:2px;">${esc(focusProj.title)}</div>
-              </div>
-              <div style="display:flex; align-items:center; gap:10px;">
-                <span class="muted tabular">${fmtDurSec(focusProj.todaySec || 0)}</span>
-                <span class="circle-btn">${IC.chevR}</span>
-              </div>
-            </div>
-          ` : ''}
-        </div>
-      </section>
+          <div class="plan-rows">${plansHtml}</div>
+        </section>
+      </div>
     `;
   }
 
-  // ================= SCREEN 2: СТАТИСТИКА (EXACT VIDEO FRAME 00:00) =================
+  // ================= SCREEN 2: АКТИВНОСТЬ (ПК / СОН / ПРИВЫЧКИ — NO RADAR!) =================
 
-  function buildRadarSvg(spheres) {
-    const cx = 175;
-    const cy = 160;
-    const rMax = 108;
-    const n = spheres.length || 6;
-    const labelColors = {
-      sport: '#9bbd7d',
-      work: '#8cb9e5',
-      hobby: '#d9a96c',
-      pc: '#b89ae0',
-      mood: '#d98276',
-      music: '#7ec4b8',
-    };
-
-    const pt = (idx, frac) => {
-      const a = -Math.PI / 2 + (idx * 2 * Math.PI) / n;
-      return [cx + Math.cos(a) * rMax * frac, cy + Math.sin(a) * rMax * frac];
-    };
-
-    const rings = [0.25, 0.5, 0.75, 1].map((f) => {
-      const pts = spheres.map((_, i) => pt(i, f).map((v) => v.toFixed(1)).join(',')).join(' ');
-      return `<polygon points="${pts}" fill="none" stroke="rgba(255,255,255,0.075)" stroke-width="1" />`;
-    }).join('');
-
-    const axes = spheres.map((s, i) => {
-      const [x, y] = pt(i, 1);
-      const [lx, ly] = pt(i, 1.24);
-      return `
-        <line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
-        <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" fill="${labelColors[s.key] || '#b8bab4'}" font-size="12.5" font-weight="500">${esc(s.label)}</text>
-      `;
-    }).join('');
-
-    const polyPts = spheres.map((s, i) => {
-      const frac = Math.max(0.1, Math.min(1, (s.pct || 0) / 100));
-      return pt(i, frac).map((v) => v.toFixed(1)).join(',');
-    }).join(' ');
-
-    const dots = spheres.map((s, i) => {
-      const frac = Math.max(0.1, Math.min(1, (s.pct || 0) / 100));
-      const [x, y] = pt(i, frac);
-      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${labelColors[s.key] || '#c9cfa2'}" stroke="#151612" stroke-width="1.5" />`;
-    }).join('');
-
-    return `
-      <svg viewBox="0 0 350 320" width="350" height="320" aria-label="Радар сфер">
-        ${rings}
-        ${axes}
-        <polygon points="${polyPts}" fill="color-mix(in srgb, var(--pill-active-bg) 22%, transparent)" stroke="var(--pill-active-bg)" stroke-width="1.8" />
-        ${dots}
-      </svg>
-    `;
-  }
-
-  function renderStats(d) {
+  function renderActivity(d) {
     const [yy, mm] = d.owlDate.split('-').map(Number);
-    const radar = state.radarData || d.radarWeek || { spheres: [] };
-    const spheres = radar.spheres || [];
-
-    const sphereIcons = {
-      sport: { ic: IC.dumbbell, bg: 'rgba(155,189,125,0.14)', fg: '#9bbd7d' },
-      work: { ic: IC.briefcase, bg: 'rgba(140,185,229,0.14)', fg: '#8cb9e5' },
-      hobby: { ic: IC.palette, bg: 'rgba(217,169,108,0.14)', fg: '#d9a96c' },
-      pc: { ic: IC.monitor, bg: 'rgba(184,154,224,0.14)', fg: '#b89ae0' },
-      mood: { ic: IC.smile, bg: 'rgba(217,130,118,0.14)', fg: '#d98276' },
-      music: { ic: IC.headphones, bg: 'rgba(126,196,184,0.14)', fg: '#7ec4b8' },
-    };
-
     let body = '';
-    if (state.statsTab === 'spheres') {
-      const startRu = radar.startDate ? fmtDateShortRu(radar.startDate).replace(/\s+\d{4}$/, '') : '';
-      const endRu = radar.endDate ? fmtDateShortRu(radar.endDate).replace(/\s+\d{4}$/, '') : '';
+
+    if (state.activityTab === 'sleep') {
+      const sl = state.sleepData || d.sleep || {};
+      const todayMain = sl.todayMain;
+      const mood = d.mood;
+
       body = `
-        <section class="stats-2col">
+        <div class="sub-toolbar">
+          <div class="date-pager">
+            <button class="circle-btn" data-shift-day="-1">${IC.chevL}</button>
+            <span>${fmtDateShortRu(d.owlDate)}</span>
+            <button class="circle-btn" data-shift-day="1">${IC.chevR}</button>
+          </div>
+          <div class="pill-group">
+            <button class="pill-tab ${state.sleepDays === 7 ? 'active' : ''}" data-sleep-days="7">7 дней</button>
+            <button class="pill-tab ${state.sleepDays === 30 ? 'active' : ''}" data-sleep-days="30">30 дней</button>
+          </div>
+        </div>
+
+        <section class="diary-grid">
           <div class="card">
             <div class="card-head">
               <div>
-                <div class="card-title">Радар сфер</div>
-                <div class="subtle" style="margin-top:8px;">${startRu && endRu ? `${startRu} — ${endRu}` : ''}</div>
+                <div class="card-title">Сон</div>
+                <div class="subtle" style="margin-top:4px;">Последние ${state.sleepDays} дней</div>
               </div>
               <div class="pill-group">
-                <button class="pill-tab ${state.radarPeriod === 'week' ? 'active' : ''}" data-radar-period="week">Неделя</button>
-                <button class="pill-tab ${state.radarPeriod === 'month' ? 'active' : ''}" data-radar-period="month">Месяц</button>
+                <button class="pill-tab ${state.sleepKind === 'main' ? 'active' : ''}" data-sleep-kind="main">Основной</button>
+                <button class="pill-tab ${state.sleepKind === 'nap' ? 'active' : ''}" data-sleep-kind="nap">Дневной</button>
               </div>
             </div>
-            <div class="radar-wrap">${buildRadarSvg(spheres)}</div>
+
+            <div class="sleep-2x2">
+              <div>
+                <div class="summary-metric-lbl">${IC.moon}<span>В среднем спал</span></div>
+                <div class="summary-metric-val tabular">${sl.avgMainMin ? fmtDurMin(sl.avgMainMin) : 'Нет данных'}</div>
+                <div class="subtle" style="margin-top:4px;">${sl.mainDaysCount || 0} из ${state.sleepDays} ночей</div>
+              </div>
+              <div>
+                <div class="summary-metric-lbl">${IC.clock}<span>Сегодня</span></div>
+                <div class="summary-metric-val tabular">${todayMain ? fmtDurMin(todayMain.duration_min) : 'Нет данных'}</div>
+                <div class="subtle" style="margin-top:4px;">${todayMain?.note ? esc(todayMain.note) : 'Без комментария'}</div>
+              </div>
+              <div>
+                <div class="summary-metric-lbl">${IC.moon}<span>Ложился</span></div>
+                <div class="summary-metric-val tabular">${todayMain?.bed_time || 'Нет данных'}</div>
+              </div>
+              <div>
+                <div class="summary-metric-lbl">${IC.sun}<span>Вставал</span></div>
+                <div class="summary-metric-val tabular">${todayMain?.wake_time || 'Нет данных'}</div>
+              </div>
+            </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:16px 0;">
+              <div>
+                <div style="font-weight:500;">Дневной сон</div>
+                <div class="subtle">Отдельно от основного</div>
+              </div>
+              <div class="tabular" style="font-weight:600;">${sl.totalNapMin ? fmtDurMin(sl.totalNapMin) : '0 мин'}</div>
+            </div>
+
+            <button class="soft-pill" id="toggleSleepFormBtn">${state.sleepFormOpen ? 'Скрыть форму' : 'Записать сон'}</button>
+
+            ${state.sleepFormOpen ? `
+              <form id="sleepForm" style="display:flex; flex-direction:column; gap:10px; margin-top:14px; padding-top:14px; border-top:1px solid var(--border-subtle);">
+                <div class="form-grid">
+                  <div class="form-row"><label class="form-label">Лёг спать</label><input class="input-field tabular" type="time" id="sleepBed" value="${esc(todayMain?.bed_time || '05:30')}" /></div>
+                  <div class="form-row"><label class="form-label">Проснулся</label><input class="input-field tabular" type="time" id="sleepWake" value="${esc(todayMain?.wake_time || '13:30')}" /></div>
+                </div>
+                <input class="input-field" id="sleepNote" placeholder="Комментарий ко сну" value="${esc(todayMain?.note || '')}" />
+                <button class="btn-white" type="submit">Сохранить</button>
+              </form>
+            ` : ''}
           </div>
 
-          <div class="card" style="display:flex; flex-direction:column;">
-            <div class="card-head" style="margin-bottom:8px;">
-              <div class="card-title">По сферам</div>
-              <button class="soft-pill" id="statsAddSphereBtn">${IC.plus}<span>Отметить день</span></button>
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">Самочувствие</div>
+              <button class="circle-btn" id="focusMoodBtn">${IC.plus}</button>
             </div>
-            <div class="sphere-list" style="flex:1;">
-              ${spheres.map((s) => {
-                const ic = sphereIcons[s.key] || sphereIcons.work;
-                return `
-                  <div class="sphere-line">
-                    <div class="sphere-left">
-                      <span class="sphere-icon-circle" style="background:${ic.bg}; color:${ic.fg};">${ic.ic}</span>
-                      <span>${esc(s.label)}</span>
-                    </div>
-                    <div class="sphere-right">
-                      <div class="sphere-val tabular">${esc(s.valueText)}</div>
-                      <div class="sphere-pct tabular">${s.pct}%</div>
-                    </div>
-                  </div>
-                `;
-              }).join('')}
+            ${mood ? `<div class="summary-metric-val tabular" style="margin-bottom:8px;">${mood.score} / 10</div>` : `<div class="muted" style="margin-bottom:10px;">За этот день нет записи</div>`}
+            <div class="mood-scale">
+              ${[1,2,3,4,5,6,7,8,9,10].map((n) => `
+                <button class="mood-dot tabular ${mood?.score === n ? 'active' : ''}" data-pick-mood="${n}">${n}</button>
+              `).join('')}
             </div>
-            <div style="display:flex; justify-content:center; padding-top:14px;">
-              <button class="soft-pill" id="openGoalsBtn">${IC.target}<span>Настроить цели</span></button>
-            </div>
+            <form id="moodForm" style="display:flex; flex-direction:column; gap:10px; margin-top:12px;">
+              <input type="hidden" id="moodScoreInput" value="${mood?.score || 7}" />
+              <textarea class="input-field" id="moodNoteInput" placeholder="Короткая заметка о состоянии">${esc(mood?.note || '')}</textarea>
+              <button class="btn-white" type="submit">Сохранить</button>
+            </form>
           </div>
         </section>
       `;
+    } else if (state.activityTab === 'habits') {
+      const habits = d.habitsWeek?.habits || [];
+      body = `
+        <div class="sub-toolbar">
+          <span class="muted">Отметки за неделю</span>
+          <button class="soft-pill" id="openHabitAddBtn">${IC.plus}<span>Новая привычка</span></button>
+        </div>
+        <div class="card">
+          ${habits.length
+            ? `<div class="habits-grid">
+                ${habits.map((h) => `
+                  <div class="habit-box">
+                    <div class="habit-top">
+                      <div><div class="habit-title">${esc(h.title)}</div></div>
+                      <button class="row-del" data-del-habit="${h.id}">${IC.x}</button>
+                    </div>
+                    <div class="habit-week-row">
+                      ${h.days.map((day) => `
+                        <button class="hday-cell ${day.isToday ? 'today' : ''} ${day.done ? 'done' : ''}" data-toggle-habit="${h.id}" data-habit-date="${day.date}">
+                          ${day.done ? IC.flame : day.label}
+                        </button>
+                      `).join('')}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>`
+            : `<div class="muted" style="padding:12px 2px;">Привычек пока нет. Нажми «Новая привычка», чтобы добавить первую.</div>`}
+        </div>
+      `;
     } else {
-      // Активность ПК
+      // ПК (March 7th clean style — default)
       const act = d.activity || {};
       const cats = act.byCategory || {};
       const owlStart = d.owlStartHour ?? 6;
@@ -826,20 +716,22 @@
       const projects = d.projects || [];
       const topApps = (act.topApps || []).length
         ? act.topApps.map((a) => `
-            <div class="sphere-line" style="padding:10px 2px;">
-              <div style="display:flex; align-items:center; gap:9px; min-width:0; flex:1;">
-                <span style="width:8px; height:8px; border-radius:50%; background:${CAT_META[a.category]?.color || '#7a7d76'}; flex-shrink:0;"></span>
-                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(a.app_name)}</span>
+            <div class="sphere-line" style="padding:10px 2px; flex-direction:column; align-items:stretch; gap:7px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; min-width:0;">
+                <span style="display:inline-flex; align-items:center; gap:9px; min-width:0;">
+                  <span style="width:8px; height:8px; border-radius:50%; background:${CAT_META[a.category]?.color || '#7a7d76'}; flex-shrink:0;"></span>
+                  <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500;">${esc(a.app_name)}</span>
+                </span>
+                <strong class="tabular" style="flex-shrink:0; font-size:13px;">${fmtDurSec(a.duration_sec)}</strong>
               </div>
-              <div style="display:flex; align-items:center; gap:6px;">
-                <select class="input-field" style="height:28px; width:auto; font-size:12px; padding:0 8px;" data-rule-app="${esc(a.domain || a.app_name)}" data-rule-disp="${esc(a.app_name)}" data-rule-field="category">
+              <div style="display:flex; align-items:center; gap:6px; padding-left:17px;">
+                <select class="input-field" style="height:26px; width:auto; font-size:11.5px; padding:0 8px;" data-rule-app="${esc(a.domain || a.app_name)}" data-rule-disp="${esc(a.app_name)}" data-rule-field="category">
                   ${Object.entries(CAT_META).map(([k, v]) => `<option value="${k}" ${a.category === k ? 'selected' : ''}>${v.label}</option>`).join('')}
                 </select>
-                <select class="input-field" style="height:28px; width:auto; max-width:130px; font-size:12px; padding:0 8px;" data-rule-app="${esc(a.domain || a.app_name)}" data-rule-disp="${esc(a.app_name)}" data-rule-field="project">
+                <select class="input-field" style="height:26px; width:auto; max-width:155px; font-size:11.5px; padding:0 8px;" data-rule-app="${esc(a.domain || a.app_name)}" data-rule-disp="${esc(a.app_name)}" data-rule-field="project">
                   <option value="0">Без проекта</option>
                   ${projects.map((p) => `<option value="${p.id}" ${a.project_id === p.id ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}
                 </select>
-                <strong class="tabular" style="min-width:68px; text-align:right; font-size:13px;">${fmtDurSec(a.duration_sec)}</strong>
               </div>
             </div>
           `).join('')
@@ -862,6 +754,14 @@
       }).join('');
 
       body = `
+        <div class="sub-toolbar">
+          <div class="date-pager">
+            <button class="circle-btn" data-shift-day="-1">${IC.chevL}</button>
+            <span>${d.owlDate === d.todayOwl ? `${MONTHS_NOM[mm - 1]} ${yy}` : fmtDateShortRu(d.owlDate)}</span>
+            <button class="circle-btn" data-shift-day="1">${IC.chevR}</button>
+          </div>
+        </div>
+
         <section class="kpi-3col">
           <div class="card"><div class="muted">За ПК</div><div class="summary-metric-val tabular" style="margin-top:6px;">${fmtDurSec(act.totalSec || 0)}</div><div class="subtle" style="margin-top:4px;">${deltaTxt}</div></div>
           <div class="card"><div class="muted">Активен</div><div class="summary-metric-val tabular" style="margin-top:6px;">${fmtDurSec(act.activeSec || 0)}</div><div class="subtle" style="margin-top:4px;">Работа: ${fmtDurSec(cats.work || 0)}</div></div>
@@ -906,19 +806,13 @@
 
     return `
       <header class="page-header">
-        <h1 class="page-title">Статистика</h1>
-      </header>
-      <div class="sub-toolbar">
-        <div class="date-pager">
-          <button class="circle-btn" data-shift-day="-7">${IC.chevL}</button>
-          <span>${MONTHS_NOM[mm - 1]} ${yy}</span>
-          <button class="circle-btn" data-shift-day="7">${IC.chevR}</button>
-        </div>
+        <h1 class="page-title">Активность</h1>
         <div class="pill-group">
-          <button class="pill-tab ${state.statsTab === 'spheres' ? 'active' : ''}" data-stats-tab="spheres">Сферы</button>
-          <button class="pill-tab ${state.statsTab === 'activity' ? 'active' : ''}" data-stats-tab="activity">Активность ПК</button>
+          <button class="pill-tab ${state.activityTab === 'pc' ? 'active' : ''}" data-activity-tab="pc">ПК</button>
+          <button class="pill-tab ${state.activityTab === 'sleep' ? 'active' : ''}" data-activity-tab="sleep">Сон</button>
+          <button class="pill-tab ${state.activityTab === 'habits' ? 'active' : ''}" data-activity-tab="habits">Привычки</button>
         </div>
-      </div>
+      </header>
       ${body}
     `;
   }
@@ -996,92 +890,79 @@
     `;
   }
 
-  // ================= SCREEN 4: КАЛЕНДАРЬ (EXACT VIDEO FRAME 00:02) =================
+  // ================= SCREEN 4: ПЛАНЫ (СПИСОК / КАЛЕНДАРЬ) =================
 
-  function renderCalendar(d) {
-    const ym = state.calendarYm || d.owlDate.slice(0, 7);
-    const [y, m] = ym.split('-').map(Number);
-    const firstDt = new Date(y, m - 1, 1);
-    const firstIso = firstDt.getDay() === 0 ? 7 : firstDt.getDay();
-    const daysInMonth = new Date(y, m, 0).getDate();
-
-    const cal = state.calendarData || { plans: [], sleeps: [], moods: [] };
-    const plansByDay = {};
-    for (const p of cal.plans || []) {
-      if (state.calScope !== 'all' && (p.scope || 'personal') !== state.calScope) continue;
-      if (!plansByDay[p.plan_date]) plansByDay[p.plan_date] = [];
-      plansByDay[p.plan_date].push(p);
-    }
-    const sleepDays = new Set((cal.sleeps || []).map((x) => x.owl_date));
-
-    const offset = firstIso - 1;
-    const totalCells = Math.ceil((offset + daysInMonth) / 7) * 7;
-    let cells = '';
-    for (let i = 0; i < totalCells; i++) {
-      const dt = new Date(y, m - 1, i - offset + 1);
-      const cStr = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-      const isOther = dt.getMonth() !== m - 1;
-      const isToday = cStr === d.todayOwl;
-      const isSel = cStr === d.owlDate;
-      const dayPlans = plansByDay[cStr] || [];
-
-      cells += `
-        <button class="cal-cell ${isOther ? 'other' : ''} ${isToday ? 'today' : ''} ${isSel ? 'selected' : ''}" data-cal-pick="${cStr}">
-          <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
-            <span class="cal-day-pill tabular">${dt.getDate()}</span>
-            ${sleepDays.has(cStr) ? `<span class="subtle">${IC.moon}</span>` : ''}
-          </div>
-          <div style="width:100%; overflow:hidden;">
-            ${isToday ? `<div class="subtle" style="color:var(--text-1);">Сегодня</div>` : ''}
-            ${dayPlans[0] ? `<div class="subtle" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(dayPlans[0].title)}</div>` : ''}
-          </div>
-        </button>
-      `;
-    }
-
-    const selPlans = (d.plans?.today || []).filter((p) => (p.scope || 'personal') === state.planScope);
+  function renderPlans(d) {
+    const selPlans = [...(d.plans?.today || []), ...(d.plans?.overdue || [])];
     const undated = d.plans?.undated || [];
+    const isToday = d.owlDate === d.todayOwl;
 
-    return `
-      <header class="page-header">
-        <h1 class="page-title">Календарь</h1>
-      </header>
-      <div class="sub-toolbar">
-        <div class="date-pager">
-          <button class="circle-btn" data-cal-shift="-1">${IC.chevL}</button>
-          <span>${MONTHS_NOM[m - 1]} ${y}</span>
-          <button class="circle-btn" data-cal-shift="1">${IC.chevR}</button>
-        </div>
-        <div style="display:flex; gap:10px; flex-wrap:wrap;">
-          <div class="pill-group">
-            <button class="pill-tab ${state.calScope !== 'work' ? 'active' : ''}" data-cal-scope="personal">Личное</button>
-            <button class="pill-tab ${state.calScope === 'work' ? 'active' : ''}" data-cal-scope="work">Работа</button>
+    let body = '';
+    if (state.plansTab === 'calendar') {
+      const ym = state.calendarYm || d.owlDate.slice(0, 7);
+      const [y, m] = ym.split('-').map(Number);
+      const firstDt = new Date(y, m - 1, 1);
+      const firstIso = firstDt.getDay() === 0 ? 7 : firstDt.getDay();
+      const daysInMonth = new Date(y, m, 0).getDate();
+
+      const cal = state.calendarData || { plans: [], sleeps: [], moods: [] };
+      const plansByDay = {};
+      for (const p of cal.plans || []) {
+        if (!plansByDay[p.plan_date]) plansByDay[p.plan_date] = [];
+        plansByDay[p.plan_date].push(p);
+      }
+      const sleepDays = new Set((cal.sleeps || []).map((x) => x.owl_date));
+
+      const offset = firstIso - 1;
+      const totalCells = Math.ceil((offset + daysInMonth) / 7) * 7;
+      let cells = '';
+      for (let i = 0; i < totalCells; i++) {
+        const dt = new Date(y, m - 1, i - offset + 1);
+        const cStr = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        const isOther = dt.getMonth() !== m - 1;
+        const isTd = cStr === d.todayOwl;
+        const isSel = cStr === d.owlDate;
+        const dayPlans = plansByDay[cStr] || [];
+
+        cells += `
+          <button class="cal-cell ${isOther ? 'other' : ''} ${isTd ? 'today' : ''} ${isSel ? 'selected' : ''}" data-cal-pick="${cStr}">
+            <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
+              <span class="cal-day-pill tabular">${dt.getDate()}</span>
+              ${sleepDays.has(cStr) ? `<span class="subtle">${IC.moon}</span>` : ''}
+            </div>
+            <div style="width:100%; overflow:hidden;">
+              ${isTd ? `<div class="subtle" style="color:var(--text-1);">Сегодня</div>` : ''}
+              ${dayPlans[0] ? `<div class="subtle" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(dayPlans[0].title)}</div>` : ''}
+            </div>
+          </button>
+        `;
+      }
+
+      body = `
+        <div class="sub-toolbar">
+          <div class="date-pager">
+            <button class="circle-btn" data-cal-shift="-1">${IC.chevL}</button>
+            <span>${MONTHS_NOM[m - 1]} ${y}</span>
+            <button class="circle-btn" data-cal-shift="1">${IC.chevR}</button>
           </div>
-        </div>
-      </div>
-
-      <section class="card cal-card">
-        <div class="cal-grid">
-          ${['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((w) => `<div class="cal-dow">${w}</div>`).join('')}
-          ${cells}
-        </div>
-        <div class="cal-footer">
-          <span class="muted">${fmtDateShortRu(d.owlDate)}</span>
           <button class="soft-pill" data-cal-shift="0">К сегодня</button>
         </div>
-      </section>
 
-      <section class="stats-2col">
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">План</div>
-            <div style="display:flex; align-items:center; gap:8px;">
-              <div class="pill-group">
-                <button class="pill-tab ${state.planScope === 'personal' ? 'active' : ''}" data-plan-scope="personal">Личное</button>
-                <button class="pill-tab ${state.planScope === 'work' ? 'active' : ''}" data-plan-scope="work">Работа</button>
-              </div>
-              <button class="circle-btn" id="openPlanAddBtn">${IC.plus}</button>
-            </div>
+        <section class="card cal-card">
+          <div class="cal-grid">
+            ${['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((w) => `<div class="cal-dow">${w}</div>`).join('')}
+            ${cells}
+          </div>
+          <div class="cal-footer">
+            <span class="muted">${fmtDateShortRu(d.owlDate)}</span>
+            <button class="soft-pill" data-cal-shift="0">К сегодня</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head" style="margin-bottom:12px;">
+            <div class="card-title">На ${fmtDateShortRu(d.owlDate)}</div>
+            <button class="circle-btn" id="openPlanAddBtn" title="Добавить задачу">${IC.plus}</button>
           </div>
           <div class="plan-rows">
             ${selPlans.length
@@ -1094,26 +975,73 @@
                 `).join('')
               : `<div class="muted">На выбранный день задач нет</div>`}
           </div>
+        </section>
+      `;
+    } else {
+      body = `
+        <div class="sub-toolbar">
+          <div class="date-pager">
+            <button class="circle-btn" data-shift-day="-1">${IC.chevL}</button>
+            <span>${fmtDateShortRu(d.owlDate)}</span>
+            <button class="circle-btn" data-shift-day="1">${IC.chevR}</button>
+          </div>
+          <button class="soft-pill" id="jumpTodayBtn" ${isToday ? 'style="opacity:0.55;"' : ''}>Сегодня</button>
         </div>
 
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">Без даты</div>
-            <button class="circle-btn" id="openUndatedAddBtn">${IC.plus}</button>
+        <section class="stats-2col">
+          <div class="card">
+            <div class="card-head" style="margin-bottom:12px;">
+              <div class="card-title">На день</div>
+              <button class="circle-btn" id="openPlanAddBtn" title="Добавить задачу">${IC.plus}</button>
+            </div>
+            <div class="plan-rows">
+              ${selPlans.length
+                ? selPlans.map((p) => `
+                    <div class="plan-row ${p.is_done ? 'done' : ''}">
+                      <button class="check-dot ${p.is_done ? 'checked' : ''}" data-toggle-plan="${p.id}">${IC.check}</button>
+                      <span class="plan-text">${esc(p.title)}</span>
+                      ${p.plan_date && p.plan_date < d.owlDate && !p.is_done ? `<span class="subtle tabular">${esc(p.plan_date.slice(5))}</span>` : ''}
+                      ${p.remind_time ? `<span class="subtle tabular">${esc(p.remind_time)}</span>` : ''}
+                      <button class="row-del" data-del-plan="${p.id}">${IC.x}</button>
+                    </div>
+                  `).join('')
+                : `<div class="muted">На этот день задач нет</div>`}
+            </div>
           </div>
-          <div class="plan-rows">
-            ${undated.length
-              ? undated.map((p) => `
-                  <div class="plan-row ${p.is_done ? 'done' : ''}">
-                    <button class="check-dot ${p.is_done ? 'checked' : ''}" data-toggle-plan="${p.id}">${IC.check}</button>
-                    <span class="plan-text">${esc(p.title)}</span>
-                    <button class="row-del" data-del-plan="${p.id}">${IC.x}</button>
-                  </div>
-                `).join('')
-              : `<div class="muted">Список пуст</div>`}
+
+          <div class="card">
+            <div class="card-head" style="margin-bottom:12px;">
+              <div class="card-title">Без даты</div>
+              <button class="circle-btn" id="openUndatedAddBtn" title="Добавить задачу без даты">${IC.plus}</button>
+            </div>
+            <div class="plan-rows">
+              ${undated.length
+                ? undated.map((p) => `
+                    <div class="plan-row ${p.is_done ? 'done' : ''}">
+                      <button class="check-dot ${p.is_done ? 'checked' : ''}" data-toggle-plan="${p.id}">${IC.check}</button>
+                      <span class="plan-text">${esc(p.title)}</span>
+                      <button class="row-del" data-del-plan="${p.id}">${IC.x}</button>
+                    </div>
+                  `).join('')
+                : `<div class="muted">Список пуст</div>`}
+            </div>
           </div>
+        </section>
+      `;
+    }
+
+    return `
+      <header class="page-header">
+        <h1 class="page-title">Планы</h1>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div class="pill-group">
+            <button class="pill-tab ${state.plansTab === 'list' ? 'active' : ''}" data-plans-tab="list">Список</button>
+            <button class="pill-tab ${state.plansTab === 'calendar' ? 'active' : ''}" data-plans-tab="calendar">Календарь</button>
+          </div>
+          <button class="soft-pill" id="openPlanAddTopBtn">${IC.plus}<span>Задача</span></button>
         </div>
-      </section>
+      </header>
+      ${body}
     `;
   }
 
@@ -1133,7 +1061,7 @@
 
     return `
       <header class="page-header">
-        <h1 class="page-title">Фильмография</h1>
+        <h1 class="page-title">Смотрю</h1>
       </header>
 
       <div class="sub-toolbar">
@@ -1237,147 +1165,6 @@
     });
   }
 
-  // ================= SCREEN 6: ДНЕВНИК (EXACT VIDEO FRAME 00:07) =================
-
-  function renderDiary(d) {
-    const sl = state.sleepData || d.sleep || {};
-    const todayMain = sl.todayMain;
-    const mood = d.mood;
-
-    if (state.diaryTab === 'habits') {
-      const habits = d.habitsWeek?.habits || [];
-      return `
-        <header class="page-header"><h1 class="page-title">Дневник</h1></header>
-        <div class="sub-toolbar">
-          <div class="pill-group">
-            <button class="pill-tab" data-diary-tab="sleep">Сон и самочувствие</button>
-            <button class="pill-tab active" data-diary-tab="habits">Привычки</button>
-          </div>
-          <button class="soft-pill" id="openHabitAddBtn">${IC.plus}<span>Новая привычка</span></button>
-        </div>
-        <div class="card">
-          ${habits.length
-            ? `<div class="habits-grid">
-                ${habits.map((h) => `
-                  <div class="habit-box">
-                    <div class="habit-top">
-                      <div><div class="habit-title">${esc(h.title)}</div></div>
-                      <button class="row-del" data-del-habit="${h.id}">${IC.x}</button>
-                    </div>
-                    <div class="habit-week-row">
-                      ${h.days.map((day) => `
-                        <button class="hday-cell ${day.isToday ? 'today' : ''} ${day.done ? 'done' : ''}" data-toggle-habit="${h.id}" data-habit-date="${day.date}">
-                          ${day.done ? IC.flame : day.label}
-                        </button>
-                      `).join('')}
-                    </div>
-                  </div>
-                `).join('')}
-              </div>`
-            : `<div class="muted">Привычек пока нет</div>`}
-        </div>
-      `;
-    }
-
-    return `
-      <header class="page-header"><h1 class="page-title">Дневник</h1></header>
-
-      <div class="sub-toolbar">
-        <div class="pill-group">
-          <button class="pill-tab active" data-diary-tab="sleep">Сон и самочувствие</button>
-          <button class="pill-tab" data-diary-tab="habits">Привычки</button>
-        </div>
-      </div>
-
-      <div class="sub-toolbar">
-        <div class="date-pager">
-          <button class="circle-btn" data-shift-day="-1">${IC.chevL}</button>
-          <span>${fmtDateShortRu(d.owlDate)}</span>
-          <button class="circle-btn" data-shift-day="1">${IC.chevR}</button>
-        </div>
-        <div class="pill-group">
-          <button class="pill-tab ${state.sleepDays === 7 ? 'active' : ''}" data-sleep-days="7">7 дней</button>
-          <button class="pill-tab ${state.sleepDays === 30 ? 'active' : ''}" data-sleep-days="30">30 дней</button>
-        </div>
-      </div>
-
-      <section class="diary-grid">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title">Сон</div>
-              <div class="subtle" style="margin-top:4px;">Последние ${state.sleepDays} дней</div>
-            </div>
-            <div class="pill-group">
-              <button class="pill-tab ${state.sleepKind === 'main' ? 'active' : ''}" data-sleep-kind="main">Основной</button>
-              <button class="pill-tab ${state.sleepKind === 'nap' ? 'active' : ''}" data-sleep-kind="nap">Дневной</button>
-            </div>
-          </div>
-
-          <div class="sleep-2x2">
-            <div>
-              <div class="summary-metric-lbl">${IC.moon}<span>В среднем спал</span></div>
-              <div class="summary-metric-val tabular">${sl.avgMainMin ? fmtDurMin(sl.avgMainMin) : 'Нет данных'}</div>
-              <div class="subtle" style="margin-top:4px;">${sl.mainDaysCount || 0} из ${state.sleepDays} ночей</div>
-            </div>
-            <div>
-              <div class="summary-metric-lbl">${IC.clock}<span>Сегодня</span></div>
-              <div class="summary-metric-val tabular">${todayMain ? fmtDurMin(todayMain.duration_min) : 'Нет данных'}</div>
-              <div class="subtle" style="margin-top:4px;">${todayMain?.note ? esc(todayMain.note) : 'Без комментария'}</div>
-            </div>
-            <div>
-              <div class="summary-metric-lbl">${IC.moon}<span>Ложился</span></div>
-              <div class="summary-metric-val tabular">${todayMain?.bed_time || 'Нет данных'}</div>
-            </div>
-            <div>
-              <div class="summary-metric-lbl">${IC.sun}<span>Вставал</span></div>
-              <div class="summary-metric-val tabular">${todayMain?.wake_time || 'Нет данных'}</div>
-            </div>
-          </div>
-
-          <div style="display:flex; justify-content:space-between; align-items:center; padding:16px 0;">
-            <div>
-              <div style="font-weight:500;">Дневной сон</div>
-              <div class="subtle">Отдельно от основного</div>
-            </div>
-            <div class="tabular" style="font-weight:600;">${sl.totalNapMin ? fmtDurMin(sl.totalNapMin) : '0 мин'}</div>
-          </div>
-
-          <button class="soft-pill" id="toggleSleepFormBtn">${state.sleepFormOpen ? 'Скрыть форму' : 'Записать сон'}</button>
-
-          ${state.sleepFormOpen ? `
-            <form id="sleepForm" style="display:flex; flex-direction:column; gap:10px; margin-top:14px; padding-top:14px; border-top:1px solid var(--border-subtle);">
-              <div class="form-grid">
-                <div class="form-row"><label class="form-label">Лёг спать</label><input class="input-field tabular" type="time" id="sleepBed" value="${esc(todayMain?.bed_time || '05:30')}" /></div>
-                <div class="form-row"><label class="form-label">Проснулся</label><input class="input-field tabular" type="time" id="sleepWake" value="${esc(todayMain?.wake_time || '13:30')}" /></div>
-              </div>
-              <input class="input-field" id="sleepNote" placeholder="Комментарий ко сну" value="${esc(todayMain?.note || '')}" />
-              <button class="btn-white" type="submit">Сохранить</button>
-            </form>
-          ` : ''}
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">Самочувствие</div>
-            <button class="circle-btn" id="focusMoodBtn">${IC.plus}</button>
-          </div>
-          ${mood ? `<div class="summary-metric-val tabular" style="margin-bottom:8px;">${mood.score} / 10</div>` : `<div class="muted" style="margin-bottom:10px;">За этот день нет записи</div>`}
-          <div class="mood-scale">
-            ${[1,2,3,4,5,6,7,8,9,10].map((n) => `
-              <button class="mood-dot tabular ${mood?.score === n ? 'active' : ''}" data-pick-mood="${n}">${n}</button>
-            `).join('')}
-          </div>
-          <form id="moodForm" style="display:flex; flex-direction:column; gap:10px; margin-top:12px;">
-            <input type="hidden" id="moodScoreInput" value="${mood?.score || 7}" />
-            <textarea class="input-field" id="moodNoteInput" placeholder="Короткая заметка о состоянии">${esc(mood?.note || '')}</textarea>
-            <button class="btn-white" type="submit">Сохранить</button>
-          </form>
-        </div>
-      </section>
-    `;
-  }
-
   // ================= MODALS =================
 
   function openAddPlanModal(isGlobal = false) {
@@ -1385,15 +1172,7 @@
       <div class="modal-head"><h3>${isGlobal ? 'Задача без даты' : 'Новая задача'}</h3><button class="circle-btn" data-close-modal>${IC.x}</button></div>
       <form id="mPlanForm" style="display:flex; flex-direction:column; gap:12px;">
         <input class="input-field" id="mpTitle" placeholder="Название задачи" required autofocus />
-        ${isGlobal ? '' : `
-          <div class="form-grid">
-            <select class="input-field" id="mpScope">
-              <option value="personal" ${state.planScope === 'personal' ? 'selected' : ''}>Личное</option>
-              <option value="work" ${state.planScope === 'work' ? 'selected' : ''}>Работа</option>
-            </select>
-            <input class="input-field tabular" type="time" id="mpTime" />
-          </div>
-        `}
+        ${isGlobal ? '' : `<input class="input-field tabular" type="time" id="mpTime" placeholder="Напоминание (необязательно)" />`}
         <button class="btn-white" type="submit">Добавить</button>
       </form>
     `);
@@ -1403,7 +1182,7 @@
         title: document.getElementById('mpTitle').value,
         list_type: isGlobal ? 'global' : 'dated',
         plan_date: state.selectedDate,
-        scope: isGlobal ? 'personal' : document.getElementById('mpScope').value,
+        scope: 'personal',
         remind_time: document.getElementById('mpTime')?.value || '',
       });
       closeModal();
@@ -1479,38 +1258,6 @@
         showToast(`Применено интервалов: ${r.intervals}`);
         await loadDashboard(false);
       } catch (err) { showToast(err.message); }
-    });
-  }
-
-  function openAddSphereModal() {
-    openModal(`
-      <div class="modal-head"><h3>Отметить занятие</h3><button class="circle-btn" data-close-modal>${IC.x}</button></div>
-      <form id="mSphereForm" style="display:flex; flex-direction:column; gap:12px;">
-        <div class="form-grid">
-          <select class="input-field" id="msSphere">
-            <option value="sport">Спорт</option>
-            <option value="hobby">Хобби</option>
-            <option value="games">Игры</option>
-          </select>
-          <input class="input-field tabular" type="number" id="msMin" value="45" min="5" max="600" placeholder="Минут" />
-        </div>
-        <input class="input-field" id="msTitle" placeholder="Название (например, Тренировка)" />
-        <button class="btn-white" type="submit">Сохранить</button>
-      </form>
-    `);
-    document.getElementById('mSphereForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      await apiPost('/api/spheres/add', {
-        owl_date: state.selectedDate,
-        sphere: document.getElementById('msSphere').value,
-        title: document.getElementById('msTitle').value,
-        minutes: Number(document.getElementById('msMin').value) || 30,
-      });
-      closeModal();
-      state.radarData = null;
-      await loadDashboard(false);
-      if (state.view === 'stats') switchView('stats');
-      showToast('Добавлено в статистику');
     });
   }
 
@@ -1649,13 +1396,13 @@
         <button class="soft-pill" style="height:42px; justify-content:center;" id="qaPlan">Задача на день</button>
         <button class="soft-pill" style="height:42px; justify-content:center;" id="qaBlock">Блок часов в график</button>
         <button class="soft-pill" style="height:42px; justify-content:center;" id="qaMedia">Фильм / Аниме / Книга</button>
-        <button class="soft-pill" style="height:42px; justify-content:center;" id="qaSphere">Спорт / Хобби / Игра</button>
+        <button class="soft-pill" style="height:42px; justify-content:center;" id="qaHabit">Новая привычка</button>
       </div>
     `);
     document.getElementById('qaPlan').addEventListener('click', () => openAddPlanModal(false));
     document.getElementById('qaBlock').addEventListener('click', openAddBlockModal);
     document.getElementById('qaMedia').addEventListener('click', openAddMediaModal);
-    document.getElementById('qaSphere').addEventListener('click', openAddSphereModal);
+    document.getElementById('qaHabit').addEventListener('click', openAddHabitModal);
   }
 
   function openSearchModal() {
@@ -1668,13 +1415,13 @@
     const render = (q) => {
       const low = q.trim().toLowerCase();
       const rows = [
-        ['today', 'Сегодня'], ['stats', 'Статистика и активность ПК'], ['projects', 'Проекты'],
-        ['calendar', 'Календарь'], ['media', 'Фильмография и тирлист'], ['diary', 'Дневник сна и настроения'],
+        ['today', 'Сегодня'], ['plans', 'Планы и календарь'], ['projects', 'Проекты'],
+        ['media', 'Смотрю и тирлист'], ['activity', 'Активность (ПК, сон, привычки)'], ['settings', 'Настройки и темы'],
       ].filter(([, l]) => !low || l.toLowerCase().includes(low))
         .map(([v, l]) => `<button class="menu-item" data-cv="${v}"><span>${l}</span><span class="subtle">Раздел</span></button>`);
       if (low) {
         for (const p of d.projects || []) if (p.title.toLowerCase().includes(low)) rows.push(`<button class="menu-item" data-cv="projects"><span>${esc(p.title)}</span><span class="subtle">Проект</span></button>`);
-        for (const m of d.media || []) if (m.title.toLowerCase().includes(low)) rows.push(`<button class="menu-item" data-cv="media"><span>${esc(m.title)}</span><span class="subtle">Фильмография</span></button>`);
+        for (const m of d.media || []) if (m.title.toLowerCase().includes(low)) rows.push(`<button class="menu-item" data-cv="media"><span>${esc(m.title)}</span><span class="subtle">Смотрю</span></button>`);
       }
       const list = document.getElementById('cmdList');
       list.innerHTML = rows.join('') || `<div class="subtle">Ничего не найдено</div>`;
@@ -1684,36 +1431,6 @@
     inp.addEventListener('input', () => render(inp.value));
     render('');
     setTimeout(() => inp.focus(), 20);
-  }
-
-  function openGoalsModal() {
-    const s = state.dashboard?.settings || {};
-    openModal(`
-      <div class="modal-head"><h3>Цели на неделю</h3><button class="circle-btn" data-close-modal>${IC.x}</button></div>
-      <form id="gForm" style="display:flex; flex-direction:column; gap:12px;">
-        <div class="form-grid">
-          <div class="form-row"><label class="form-label">Спорт (мин)</label><input class="input-field tabular" type="number" id="gSp" value="${esc(s.weekly_goal_sport_min || '210')}" /></div>
-          <div class="form-row"><label class="form-label">Работа (часов)</label><input class="input-field tabular" type="number" id="gWk" value="${esc(s.weekly_goal_work_hours || '28')}" /></div>
-          <div class="form-row"><label class="form-label">Хобби (мин)</label><input class="input-field tabular" type="number" id="gHb" value="${esc(s.weekly_goal_hobby_min || '120')}" /></div>
-          <div class="form-row"><label class="form-label">Музыка (дней)</label><input class="input-field tabular" type="number" id="gMu" min="1" max="7" value="${esc(s.weekly_goal_music_days || '7')}" /></div>
-        </div>
-        <button class="btn-white" type="submit">Сохранить</button>
-      </form>
-    `);
-    document.getElementById('gForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      await apiPost('/api/settings', {
-        weekly_goal_sport_min: document.getElementById('gSp').value,
-        weekly_goal_work_hours: document.getElementById('gWk').value,
-        weekly_goal_hobby_min: document.getElementById('gHb').value,
-        weekly_goal_music_days: document.getElementById('gMu').value,
-      });
-      closeModal();
-      state.radarData = null;
-      await loadDashboard(false);
-      if (state.view === 'stats') switchView('stats');
-      showToast('Цели обновлены');
-    });
   }
 
   // ================= SCREEN 7: ПОЛНОЦЕННЫЕ НАСТРОЙКИ, 25 АНИМЕ-ТЕМ, SPOTIFY И 3D =================
@@ -1979,20 +1696,39 @@
   function bindViewEvents() {
     const root = document.getElementById('viewRoot');
 
-    root.querySelectorAll('[data-jump]').forEach((el) => el.addEventListener('click', () => switchView(el.dataset.jump)));
-    document.getElementById('jumpActivityRow')?.addEventListener('click', () => { state.statsTab = 'activity'; switchView('stats'); });
+    // Today 3-KPI quick jumps
+    document.getElementById('kpiPcBtn')?.addEventListener('click', () => { state.activityTab = 'pc'; switchView('activity'); });
+    document.getElementById('kpiLightBtn')?.addEventListener('click', () => {
+      document.getElementById('todayScheduleCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    document.getElementById('kpiSleepBtn')?.addEventListener('click', () => { state.activityTab = 'sleep'; switchView('activity'); });
+    document.getElementById('jumpTodayBtn')?.addEventListener('click', async () => {
+      if (state.dashboard?.todayOwl) {
+        state.selectedDate = state.dashboard.todayOwl;
+        await loadDashboard(false);
+      }
+    });
 
+    root.querySelectorAll('[data-jump]').forEach((el) => el.addEventListener('click', () => switchView(el.dataset.jump)));
     root.querySelectorAll('[data-pick-date]').forEach((b) => b.addEventListener('click', () => { state.selectedDate = b.dataset.pickDate; loadDashboard(false); }));
     root.querySelectorAll('[data-shift-day]').forEach((b) => b.addEventListener('click', async () => {
       state.selectedDate = shiftDateStr(state.selectedDate || state.dashboard.owlDate, Number(b.dataset.shiftDay));
-      if (state.view === 'stats') state.radarData = await apiGet(`/api/radar?period=${state.radarPeriod}&date=${encodeURIComponent(state.selectedDate)}`);
-      if (state.view === 'diary') state.sleepData = await apiGet(`/api/sleep/range?days=${state.sleepDays}&date=${encodeURIComponent(state.selectedDate)}`);
+      if (state.view === 'activity' && state.activityTab === 'sleep') {
+        state.sleepData = await apiGet(`/api/sleep/range?days=${state.sleepDays}&date=${encodeURIComponent(state.selectedDate)}`);
+      }
       await loadDashboard(false);
     }));
 
     // Plans
-    root.querySelectorAll('[data-plan-scope]').forEach((b) => b.addEventListener('click', () => { state.planScope = b.dataset.planScope; renderView(); }));
+    root.querySelectorAll('[data-plans-tab]').forEach((b) => b.addEventListener('click', async () => {
+      state.plansTab = b.dataset.plansTab;
+      if (state.plansTab === 'calendar') {
+        state.calendarData = await apiGet(`/api/calendar?ym=${encodeURIComponent(state.calendarYm || state.selectedDate.slice(0, 7))}`);
+      }
+      renderView();
+    }));
     document.getElementById('openPlanAddBtn')?.addEventListener('click', () => openAddPlanModal(false));
+    document.getElementById('openPlanAddTopBtn')?.addEventListener('click', () => openAddPlanModal(false));
     document.getElementById('openUndatedAddBtn')?.addEventListener('click', () => openAddPlanModal(true));
     root.querySelectorAll('[data-toggle-plan]').forEach((b) => b.addEventListener('click', async () => { await apiPost('/api/plans/toggle', { id: Number(b.dataset.togglePlan) }); await loadDashboard(false); }));
     root.querySelectorAll('[data-del-plan]').forEach((b) => b.addEventListener('click', async () => { await apiPost('/api/plans/delete', { id: Number(b.dataset.delPlan) }); await loadDashboard(false); }));
@@ -2030,17 +1766,12 @@
     }));
     root.querySelectorAll('[data-del-block]').forEach((b) => b.addEventListener('click', async () => { await apiPost('/api/timeblocks/delete', { id: Number(b.dataset.delBlock) }); await loadDashboard(false); }));
 
-    // Summary & Spheres
-    document.getElementById('quickMoodBtn')?.addEventListener('click', () => switchView('diary'));
-    document.getElementById('openSphereModalCard')?.addEventListener('click', openAddSphereModal);
-    document.getElementById('statsAddSphereBtn')?.addEventListener('click', openAddSphereModal);
-    document.getElementById('openGoalsBtn')?.addEventListener('click', openGoalsModal);
-
-    // Stats tabs & radar
-    root.querySelectorAll('[data-stats-tab]').forEach((b) => b.addEventListener('click', () => { state.statsTab = b.dataset.statsTab; renderView(); }));
-    root.querySelectorAll('[data-radar-period]').forEach((b) => b.addEventListener('click', async () => {
-      state.radarPeriod = b.dataset.radarPeriod;
-      state.radarData = await apiGet(`/api/radar?period=${state.radarPeriod}&date=${encodeURIComponent(state.selectedDate)}`);
+    // Activity tabs (ПК / Сон / Привычки)
+    root.querySelectorAll('[data-activity-tab]').forEach((b) => b.addEventListener('click', async () => {
+      state.activityTab = b.dataset.activityTab;
+      if (state.activityTab === 'sleep') {
+        state.sleepData = await apiGet(`/api/sleep/range?days=${state.sleepDays}&date=${encodeURIComponent(state.selectedDate)}`);
+      }
       renderView();
     }));
 
@@ -2116,7 +1847,6 @@
     root.querySelectorAll('[data-del-pitem]').forEach((b) => b.addEventListener('click', async () => { await apiPost('/api/projects/items/delete', { id: Number(b.dataset.delPitem) }); await loadDashboard(false); }));
 
     // Calendar
-    root.querySelectorAll('[data-cal-scope]').forEach((b) => b.addEventListener('click', () => { state.calScope = b.dataset.calScope; renderView(); }));
     root.querySelectorAll('[data-cal-shift]').forEach((b) => b.addEventListener('click', async () => {
       const sh = Number(b.dataset.calShift);
       if (sh === 0) { state.selectedDate = state.dashboard.todayOwl; state.calendarYm = state.selectedDate.slice(0, 7); }
@@ -2141,8 +1871,7 @@
       if (it) openMediaDetailModal(it);
     }));
 
-    // Diary
-    root.querySelectorAll('[data-diary-tab]').forEach((b) => b.addEventListener('click', () => { state.diaryTab = b.dataset.diaryTab; renderView(); }));
+    // Sleep & Mood (inside Activity)
     root.querySelectorAll('[data-sleep-kind]').forEach((b) => b.addEventListener('click', () => { state.sleepKind = b.dataset.sleepKind; renderView(); }));
     root.querySelectorAll('[data-sleep-days]').forEach((b) => b.addEventListener('click', async () => {
       state.sleepDays = Number(b.dataset.sleepDays);
@@ -2263,25 +1992,15 @@
   // ================= GLOBAL BINDINGS =================
 
   function bindGlobal() {
-    const pop = document.getElementById('menuPopover');
-    const btn = document.getElementById('menuBtn');
-    btn?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const open = pop?.classList.toggle('open');
-      btn.classList.toggle('open', Boolean(open));
-    });
-    document.addEventListener('click', (e) => {
-      if (pop && btn && !pop.contains(e.target) && !btn.contains(e.target)) {
-        pop.classList.remove('open');
-        btn.classList.remove('open');
-      }
-    });
-
-    document.getElementById('brandHomeBtn')?.addEventListener('click', () => switchView('today'));
-    document.querySelectorAll('#menuPopover .menu-item[data-view]').forEach((el) => el.addEventListener('click', () => switchView(el.dataset.view)));
+    document.querySelectorAll('#mainNavTabs [data-view]').forEach((el) => el.addEventListener('click', () => {
+      const targetView = el.dataset.view;
+      document.querySelectorAll('#mainNavTabs [data-view]').forEach((x) => x.classList.toggle('active', x.dataset.view === targetView));
+      const navTabs = document.getElementById('mainNavTabs');
+      if (navTabs?.parentElement) syncSlidingPills(navTabs.parentElement);
+      switchView(targetView);
+    }));
 
     document.querySelectorAll('[data-media-cmd]').forEach((b) => b.addEventListener('click', () => apiPost('/api/media/control', { action: b.dataset.mediaCmd }).catch(() => {})));
-    document.getElementById('quickSearchBtn')?.addEventListener('click', openSearchModal);
     document.getElementById('openSettingsBtn')?.addEventListener('click', () => switchView('settings'));
     document.getElementById('quickAddBtn')?.addEventListener('click', openQuickAddModal);
 
@@ -2321,7 +2040,7 @@
 
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearchModal(); }
-      else if (e.key === 'Escape') { closeModal(); pop.classList.remove('open'); btn.classList.remove('open'); }
+      else if (e.key === 'Escape') { closeModal(); }
     });
 
     let resizeTimer = 0;

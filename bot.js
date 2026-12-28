@@ -783,7 +783,7 @@ function startServer() {
 
       // ===== API =====
       if (pathname === '/api/ping' && req.method === 'GET') {
-        sendJson(res, 200, { ok: true, version: '4.0.4', dataVersion, liveMedia: liveMediaState });
+        sendJson(res, 200, { ok: true, version: '4.1.0', dataVersion, liveMedia: liveMediaState });
         return;
       }
 
