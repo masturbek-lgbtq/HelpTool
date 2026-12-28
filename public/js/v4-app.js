@@ -6,6 +6,12 @@
 (function () {
   'use strict';
 
+  const APP_VERSION = '4.0.4';
+  let modalClearTimer = 0;
+  let animateNextRender = true;
+  let viewAnimTimer = 0;
+  let lastCaptionText = '';
+
   const state = {
     view: 'today', // 'today' | 'stats' | 'projects' | 'calendar' | 'media' | 'diary' | 'settings'
     settingsTab: 'themes', // 'themes' | 'vrm' | 'music' | 'schedule'
@@ -152,7 +158,50 @@
     return j;
   }
 
+  function syncSlidingPills(scope = document) {
+    if (!scope || !scope.querySelectorAll) return;
+    const groups = scope.querySelectorAll('.pill-group, #alcoveCharTabs');
+    groups.forEach((group) => {
+      const activeBtn = group.querySelector('.pill-tab.active, .alcove-tab.active');
+      let thumb = group.querySelector(':scope > .ios-seg-thumb');
+      const created = !thumb;
+      if (!activeBtn) {
+        if (thumb) thumb.style.width = '0px';
+        return;
+      }
+      if (!thumb) {
+        thumb = document.createElement('span');
+        thumb.className = 'ios-seg-thumb no-anim';
+        thumb.setAttribute('aria-hidden', 'true');
+        group.insertBefore(thumb, group.firstChild);
+        group.classList.add('has-seg-thumb');
+      }
+      const x = activeBtn.offsetLeft;
+      const w = activeBtn.offsetWidth;
+      thumb.style.width = `${w}px`;
+      thumb.style.transform = `translate3d(${x}px, 0, 0)`;
+      if (created) {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => thumb?.classList.remove('no-anim'));
+        });
+      }
+    });
+  }
+
+  function popCaption(el, text) {
+    if (!el) return;
+    const next = text || '';
+    if (next && next !== lastCaptionText) {
+      el.classList.remove('speech-pop');
+      void el.offsetWidth;
+      el.classList.add('speech-pop');
+    }
+    lastCaptionText = next;
+  }
+  window.v4PopSpeech = popCaption;
+
   function openModal(html, extraClass = '') {
+    clearTimeout(modalClearTimer);
     const bd = document.getElementById('modalBackdrop');
     const card = document.getElementById('modalCard');
     card.className = `modal-card ${extraClass}`.trim();
@@ -161,8 +210,13 @@
   }
 
   function closeModal() {
-    document.getElementById('modalBackdrop').classList.remove('open');
-    document.getElementById('modalCard').innerHTML = '';
+    const bd = document.getElementById('modalBackdrop');
+    const card = document.getElementById('modalCard');
+    bd.classList.remove('open');
+    clearTimeout(modalClearTimer);
+    modalClearTimer = setTimeout(() => {
+      if (!bd.classList.contains('open')) card.innerHTML = '';
+    }, 240);
   }
 
   // ================= AMBIENT THEME, LIVE SPOTIFY & 3D VRM SYNC =================
@@ -245,13 +299,18 @@
     document.querySelectorAll('#alcoveCharTabs [data-char]').forEach((el) => {
       el.classList.toggle('active', el.dataset.char === charObj.id);
     });
+    const tabsEl = document.getElementById('alcoveCharTabs');
+    if (tabsEl?.parentElement) syncSlidingPills(tabsEl.parentElement);
+
     const hintEl = document.getElementById('alcoveModelHint');
     if (hintEl) {
-      hintEl.textContent = charObj.hasCustomVrm ? `${charObj.shortName} · своя 3D-модель` : `${charObj.shortName} · базовая 3D (перетащи .vrm)`;
+      hintEl.textContent = charObj.hasCustomVrm ? `${charObj.name} · 3D` : `${charObj.shortName} · базовая 3D (перетащи .vrm)`;
     }
 
     if (window.v4VrmStage) {
-      window.v4VrmStage.setCaption(d.companion?.bubble || '');
+      const bubbleTxt = d.companion?.bubble || '';
+      window.v4VrmStage.setCaption(bubbleTxt);
+      popCaption(document.getElementById('vrmFloatCaption'), bubbleTxt);
       window.v4VrmStage.configure({
         enabled: vrmEnabled,
         url: charObj.resolvedVrmUrl || s.vrm_model_url || '/vrm/AvatarSample_A.vrm',
@@ -266,33 +325,37 @@
   // ================= DATA LOADING & NAVIGATION =================
 
   async function loadDashboard(silent = false) {
+    let d;
     try {
       const q = state.selectedDate ? `?date=${encodeURIComponent(state.selectedDate)}` : '';
-      const d = await apiGet(`/api/dashboard${q}`);
-      state.dashboard = d;
-      state.lastDataVersion = d.dataVersion || 0;
-      if (!state.selectedDate) state.selectedDate = d.owlDate;
-      if (!state.calendarYm) state.calendarYm = d.owlDate.slice(0, 7);
-
-      applyThemeAndMedia(d);
-      if (!silent) {
-        renderView();
-      } else {
-        const tag = document.activeElement?.tagName;
-        const modalOpen = document.getElementById('modalBackdrop').classList.contains('open');
-        if (!modalOpen && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
-          renderView();
-        }
-      }
+      d = await apiGet(`/api/dashboard${q}`);
     } catch (err) {
       if (!silent) {
         document.getElementById('viewRoot').innerHTML = `<div class="card">Нет связи с локальным сервисом: ${esc(err.message)}</div>`;
+      }
+      return;
+    }
+
+    state.dashboard = d;
+    state.lastDataVersion = d.dataVersion || 0;
+    if (!state.selectedDate) state.selectedDate = d.owlDate;
+    if (!state.calendarYm) state.calendarYm = d.owlDate.slice(0, 7);
+
+    applyThemeAndMedia(d);
+    if (!silent) {
+      renderView();
+    } else {
+      const tag = document.activeElement?.tagName;
+      const modalOpen = document.getElementById('modalBackdrop').classList.contains('open');
+      if (!modalOpen && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+        renderView();
       }
     }
   }
 
   async function switchView(viewName) {
     state.view = viewName;
+    animateNextRender = true;
     document.querySelectorAll('#menuPopover .menu-item[data-view]').forEach((el) => {
       el.classList.toggle('active', el.dataset.view === viewName);
     });
@@ -314,14 +377,28 @@
     const d = state.dashboard;
     if (!d) return;
     const root = document.getElementById('viewRoot');
-    if (state.view === 'today') root.innerHTML = renderToday(d);
-    else if (state.view === 'stats') root.innerHTML = renderStats(d);
-    else if (state.view === 'projects') root.innerHTML = renderProjects(d);
-    else if (state.view === 'calendar') root.innerHTML = renderCalendar(d);
-    else if (state.view === 'media') root.innerHTML = renderMedia(d);
-    else if (state.view === 'diary') root.innerHTML = renderDiary(d);
-    else if (state.view === 'settings') root.innerHTML = renderSettings(d);
-    bindViewEvents();
+    try {
+      if (state.view === 'today') root.innerHTML = renderToday(d);
+      else if (state.view === 'stats') root.innerHTML = renderStats(d);
+      else if (state.view === 'projects') root.innerHTML = renderProjects(d);
+      else if (state.view === 'calendar') root.innerHTML = renderCalendar(d);
+      else if (state.view === 'media') root.innerHTML = renderMedia(d);
+      else if (state.view === 'diary') root.innerHTML = renderDiary(d);
+      else if (state.view === 'settings') root.innerHTML = renderSettings(d);
+      bindViewEvents();
+      syncSlidingPills(root);
+      if (animateNextRender) {
+        animateNextRender = false;
+        clearTimeout(viewAnimTimer);
+        root.classList.remove('view-animating');
+        void root.offsetWidth;
+        root.classList.add('view-animating');
+        viewAnimTimer = setTimeout(() => root.classList.remove('view-animating'), 520);
+      }
+    } catch (err) {
+      console.error('[renderView error]', err);
+      showToast('Ошибка экрана: ' + err.message);
+    }
   }
   window.v4RefreshDashboard = () => loadDashboard(false);
 
@@ -2188,25 +2265,25 @@
   function bindGlobal() {
     const pop = document.getElementById('menuPopover');
     const btn = document.getElementById('menuBtn');
-    btn.addEventListener('click', (e) => {
+    btn?.addEventListener('click', (e) => {
       e.stopPropagation();
-      const open = pop.classList.toggle('open');
-      btn.classList.toggle('open', open);
+      const open = pop?.classList.toggle('open');
+      btn.classList.toggle('open', Boolean(open));
     });
     document.addEventListener('click', (e) => {
-      if (!pop.contains(e.target) && !btn.contains(e.target)) {
+      if (pop && btn && !pop.contains(e.target) && !btn.contains(e.target)) {
         pop.classList.remove('open');
         btn.classList.remove('open');
       }
     });
 
-    document.getElementById('brandHomeBtn').addEventListener('click', () => switchView('today'));
+    document.getElementById('brandHomeBtn')?.addEventListener('click', () => switchView('today'));
     document.querySelectorAll('#menuPopover .menu-item[data-view]').forEach((el) => el.addEventListener('click', () => switchView(el.dataset.view)));
 
     document.querySelectorAll('[data-media-cmd]').forEach((b) => b.addEventListener('click', () => apiPost('/api/media/control', { action: b.dataset.mediaCmd }).catch(() => {})));
-    document.getElementById('quickSearchBtn').addEventListener('click', openSearchModal);
-    document.getElementById('openSettingsBtn').addEventListener('click', () => switchView('settings'));
-    document.getElementById('quickAddBtn').addEventListener('click', openQuickAddModal);
+    document.getElementById('quickSearchBtn')?.addEventListener('click', openSearchModal);
+    document.getElementById('openSettingsBtn')?.addEventListener('click', () => switchView('settings'));
+    document.getElementById('quickAddBtn')?.addEventListener('click', openQuickAddModal);
 
     // 3D Studio Alcove controls & character tabs (Teto / Ayaka / Hu Tao)
     const toggleVrm = async () => {
@@ -2219,6 +2296,11 @@
     document.getElementById('vrmResetBtn')?.addEventListener('click', () => window.v4VrmStage?.resetView());
     document.querySelectorAll('#alcoveCharTabs [data-char]').forEach((b) => b.addEventListener('click', async () => {
       const cid = b.dataset.char;
+      document.querySelectorAll('#alcoveCharTabs [data-char]').forEach((el) => {
+        el.classList.toggle('active', el.dataset.char === cid);
+      });
+      const tabsEl = document.getElementById('alcoveCharTabs');
+      if (tabsEl?.parentElement) syncSlidingPills(tabsEl.parentElement);
       await apiPost('/api/settings', { active_character: cid, companion_id: cid, vrm_enabled: '1' });
       await loadDashboard(false);
     }));
@@ -2242,12 +2324,22 @@
       else if (e.key === 'Escape') { closeModal(); pop.classList.remove('open'); btn.classList.remove('open'); }
     });
 
+    let resizeTimer = 0;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => syncSlidingPills(document), 120);
+    }, { passive: true });
+
     // Live 2.5s Spotify & background state sync without full page re-renders
     let lastMediaSig = '';
     setInterval(async () => {
       if (document.hidden) return;
       try {
         const ping = await apiGet('/api/ping');
+        if (ping.version && ping.version !== APP_VERSION) {
+          window.location.reload();
+          return;
+        }
         if (ping.liveMedia && state.dashboard) {
           const m = ping.liveMedia;
           const sig = `${m.title}|${m.artist}|${m.status}|${m.accent_hex}|${(m.cover_data || '').length}`;

@@ -437,7 +437,7 @@ const COMPANION_PERSONAS = {
     accent: '#7cc4fa',
     ambientHex: '#284969',
     rimHex: '#7cc4fa',
-    fallbackVrm: '/vrm/AliciaSolid.vrm',
+    fallbackVrm: '/vrm/AvatarSample_A.vrm',
     getAnimateUrl: 'https://getanimate.app/models/genshin-impact/ayaka',
     vroidUrl: 'https://hub.vroid.com/en/characters/5655583429329289333/models/6815724219876931242',
     image: '/companions/ayaka.png',
@@ -604,10 +604,13 @@ const MIME_MAP = {
 };
 
 function serveStaticFile(res, absPath, cacheHeader = 'no-cache') {
-  if (!fs.existsSync(absPath) || fs.statSync(absPath).isDirectory()) return false;
+  if (!fs.existsSync(absPath)) return false;
+  const stat = fs.statSync(absPath);
+  if (stat.isDirectory()) return false;
   const ext = path.extname(absPath).toLowerCase();
   res.writeHead(200, {
     'Content-Type': MIME_MAP[ext] || 'application/octet-stream',
+    'Content-Length': stat.size,
     'Cache-Control': cacheHeader,
   });
   fs.createReadStream(absPath).pipe(res);
@@ -757,7 +760,7 @@ function startServer() {
 
       // Главная страница и статика
       if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
-        serveStaticFile(res, path.join(PUBLIC_DIR, 'index.html'), 'no-cache');
+        serveStaticFile(res, path.join(PUBLIC_DIR, 'index.html'), 'no-store, no-cache, must-revalidate');
         return;
       }
 
@@ -767,7 +770,9 @@ function startServer() {
         if (resolved.startsWith(path.resolve(PUBLIC_DIR) + path.sep)) {
           const cache = pathname.startsWith('/vendor/') || pathname.startsWith('/fonts/') || pathname.startsWith('/vrm/') || pathname.startsWith('/companions/') || pathname.startsWith('/gallery/')
             ? 'public, max-age=86400'
-            : 'no-cache';
+            : pathname.startsWith('/models/') || pathname.startsWith('/custom-walls/')
+            ? 'public, max-age=3600'
+            : 'no-store, no-cache, must-revalidate';
           if (serveStaticFile(res, resolved, cache)) return;
         }
       }
@@ -778,7 +783,7 @@ function startServer() {
 
       // ===== API =====
       if (pathname === '/api/ping' && req.method === 'GET') {
-        sendJson(res, 200, { ok: true, version: '4.0.2', dataVersion, liveMedia: liveMediaState });
+        sendJson(res, 200, { ok: true, version: '4.0.4', dataVersion, liveMedia: liveMediaState });
         return;
       }
 
@@ -842,7 +847,7 @@ function startServer() {
         }
         const buf = await readBody(req, 60 * 1024 * 1024);
         fs.writeFileSync(path.join(MODELS_DIR, safeName), buf);
-        const url = `/models/${encodeURIComponent(safeName)}`;
+        const url = `/models/${encodeURIComponent(safeName)}?t=${Date.now()}`;
         const charParam = String(parsedUrl.searchParams.get('character') || '').toLowerCase();
         if (['shenhe', 'ayaka', 'hutao'].includes(charParam)) {
           setSetting(`vrm_url_${charParam}`, url);
